@@ -81,8 +81,9 @@ run a single management instance: never scale `api` to several replicas.
    docker compose logs -f __LOG_SERVICES__
    ```
 
-4. Open <__ADMIN_URL__>. The first account you create becomes the instance
-   superadmin; sign-up closes after it. Create a space.
+4. Open <__ADMIN_URL__>/install?token=, followed by `SETUP_TOKEN` from `.env`. The first
+   account you create there becomes the instance superadmin; sign-up closes after it.
+   Create a space.
 {{#if publicApi}}
 
 5. Pin the public instance. Until it can pin exactly one space `public` answers 503
@@ -131,6 +132,7 @@ database, reports the schema version). The image declares a `HEALTHCHECK` on `/r
 - The public instance connects as `manablox_public`, a role that can only `select`. It is created by `postgres/init/20-public-role.sh` on the first start of an empty data volume.
 {{/if}}
 {{/if}}
+- `SETUP_TOKEN` is what the first account signs up with, on the admin's `/install?token=...` link; `manablox create` writes one into `.env`. Without it the API makes one at its first start and logs the link once. Once an account exists, sign-up is closed and the token does nothing.
 - `AUTH_SECRET` signs sessions and media transform URLs and encrypts the stored credentials and AI provider keys. Rotating it signs everyone out, invalidates every image URL a CDN holds and leaves those stored secrets unreadable until they are entered again.
 - `api` and `migrate` read all of `.env`; the processes that only read get only the variables `compose.yml` lists{{#if !sqlite}}, never the owner password{{/if}}.
 - The containers run as a non-root user; the application directory is not writable.

@@ -134,6 +134,9 @@ POSTGRES_PUBLIC_PASSWORD=__POSTGRES_PUBLIC_PASSWORD__
 # and AI provider keys. Rotating it signs everyone out, invalidates every image URL a CDN
 # holds and leaves those stored secrets unreadable until they are entered again.
 AUTH_SECRET=__AUTH_SECRET__
+# SETUP_TOKEN lets the first account sign up, on the admin's /install?token=... link; at least
+# 32 characters. Without it the API makes one at its first start and logs the link once.
+SETUP_TOKEN=__SETUP_TOKEN__
 # Optional: a separate secret for media transform URLs so the two rotate independently.
 MEDIA_SIGNING_SECRET=
 {{#if publicApi}}
@@ -206,6 +209,9 @@ __MAIL_DRIVER_ENV__
 # `true` lets outgoing calls (workflow HTTP steps, webhooks, self-hosted AI) reach private
 # and loopback addresses. Only on an isolated install you trust.
 NET_ALLOW_PRIVATE_NETWORK=false
+# Private hosts reachable anyway, comma separated, as `host` or `host:port` (e.g. a self-hosted
+# SMTP server for workflow mail steps).
+NET_ALLOWED_HOSTS=
 
 # --- Push notifications ------------------------------------------------------------------
 {{#if docker}}

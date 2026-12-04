@@ -1,5 +1,5 @@
 import { BlockList, isIP } from 'node:net';
-import { type ErrorKey, ManabloxError } from '@manablox/core';
+import { type ClientIpHeader, type ErrorKey, ManabloxError } from '@manablox/core';
 import type { Context } from 'hono';
 
 declare module 'hono' {
@@ -51,27 +51,20 @@ function socketAddress(c: Context): string | null {
 }
 
 /**
- * Resolves the client IP. With `trusted` the headers count only when the peer is in the list,
- * and `X-Forwarded-For` is walked from the right past trusted hops. Without it every peer's
- * headers count. Falls back to the socket address, then `anonymous`.
+ * Resolves the client IP: the TCP peer, unless the peer is a trusted proxy. Only then does
+ * `header` count: `X-Forwarded-For` walked from the right past trusted hops, or the one
+ * address in `CF-Connecting-IP` / `X-Real-IP`. Without trusted proxies no header counts.
  */
-export function clientIpResolver(trusted: BlockList | null): (c: Context) => string {
+export function clientIpResolver(
+  trusted: BlockList | null,
+  header: ClientIpHeader = 'x-forwarded-for',
+): (c: Context) => string {
   return (c) => {
-    const header = (name: string) => c.req.header(name)?.trim() || undefined;
     const peer = socketAddress(c);
-    if (!trusted) {
-      return (
-        header('cf-connecting-ip') ??
-        header('x-forwarded-for')?.split(',')[0]?.trim() ??
-        header('x-real-ip') ??
-        peer ??
-        'anonymous'
-      );
-    }
-    if (!ipInList(trusted, peer)) return peer ?? 'anonymous';
-    const cloudflare = header('cf-connecting-ip');
-    if (cloudflare) return cloudflare;
-    const hops = (header('x-forwarded-for') ?? '')
+    if (!trusted || !ipInList(trusted, peer)) return peer ?? 'anonymous';
+    const value = c.req.header(header)?.trim();
+    if (header !== 'x-forwarded-for') return value && isIP(value) ? value : (peer ?? 'anonymous');
+    const hops = (value ?? '')
       .split(',')
       .map((hop) => hop.trim())
       .filter(Boolean);
@@ -79,15 +72,13 @@ export function clientIpResolver(trusted: BlockList | null): (c: Context) => str
       const hop = hops[index] as string;
       if (!ipInList(trusted, hop)) return hop;
     }
-    return hops[0] ?? header('x-real-ip') ?? peer ?? 'anonymous';
+    return hops[0] ?? peer ?? 'anonymous';
   };
 }
 
-const untrusted = clientIpResolver(null);
-
-/** The IP `clientIpMiddleware` resolved, else from every peer's headers. */
+/** The IP `clientIpMiddleware` resolved, else the connecting peer's. */
 export function clientIp(c: Context): string {
-  return c.get('clientIp') ?? untrusted(c);
+  return c.get('clientIp') ?? socketAddress(c) ?? 'anonymous';
 }
 
 let warned = false;
@@ -103,7 +94,9 @@ export function trustedProxyList(
     warned = true;
     logger.warn(
       {},
-      'TRUSTED_PROXIES is not set: client IPs are read from forwarding headers of any peer',
+      'TRUSTED_PROXIES is not set: forwarding headers are ignored and every request counts as ' +
+        "coming from the connecting peer. Behind a reverse proxy all clients share the proxy's " +
+        'address, its rate limits and its sign-in lockouts; set TRUSTED_PROXIES to its address.',
     );
   }
   return null;

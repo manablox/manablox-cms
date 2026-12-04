@@ -44,8 +44,13 @@ export const config = defineConfig({
     ...(cacheTtl !== undefined ? { cacheTtl } : {}),
   },
 
-  // No preview header or limits: public mode reads neither; the limits are in `publicApi`.
-  graphql: { path: '/graphql' },
+  // No preview header: public mode reads none. Depth and complexity are in `publicApi`; the
+  // size limits apply before either.
+  graphql: {
+    path: '/graphql',
+    maxTokens: envNumber('GRAPHQL_MAX_TOKENS', 10_000),
+    maxBodyBytes: envNumber('GRAPHQL_MAX_BODY_BYTES', 100_000),
+  },
 
   // Signs media URLs; no auth surface is mounted.
   auth: { secret: requireEnv('AUTH_SECRET') },

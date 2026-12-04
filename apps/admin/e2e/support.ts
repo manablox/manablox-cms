@@ -27,6 +27,15 @@ export const rpc = async (page: Page, path: string, input: unknown): Promise<unk
   return ((await response.json()) as { json: unknown }).json;
 };
 
+/** Fills the install wizard's account step with the setup token and creates the account. */
+export async function createAccount(page: Page, info: Info) {
+  await page.getByLabel('Setup token').fill(String(info.config.metadata.setupToken ?? ''));
+  await page.getByLabel('Name').fill(account.name);
+  await page.getByLabel('Email').fill(account.email);
+  await page.getByLabel('Password').fill(account.password);
+  await page.getByRole('button', { name: 'Create account' }).click();
+}
+
 /** Signs in as the account `install.setup.ts` created. */
 export async function signIn(page: Page) {
   await page.goto('/login');

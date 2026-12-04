@@ -1,6 +1,6 @@
 import { NOTIFICATION_CHANNELS, NOTIFICATION_KINDS } from '@manablox/core';
 import { z } from 'zod';
-import { authed } from '../base.js';
+import { authed, sessionOnly } from '../base.js';
 import { pagination, uuid } from '../schemas.js';
 
 const kind = z.enum(NOTIFICATION_KINDS);
@@ -83,11 +83,11 @@ export const notificationRouter = {
 
   // --- the caller's push subscriptions ----------------------------------------------
 
-  pushSubscriptions: authed.handler(async ({ context }) =>
+  pushSubscriptions: sessionOnly.handler(async ({ context }) =>
     context.notifications.subscriptions(context.principal.userId),
   ),
 
-  pushSubscribe: authed
+  pushSubscribe: sessionOnly
     .input(pushSubscription)
     .handler(async ({ input, context }) =>
       context.notifications.subscribe(
@@ -97,7 +97,7 @@ export const notificationRouter = {
       ),
     ),
 
-  pushUnsubscribe: authed
+  pushUnsubscribe: sessionOnly
     .input(z.object({ endpoint: z.string().max(4000) }))
     .handler(async ({ input, context }) => {
       await context.notifications.unsubscribe(context.principal.userId, input.endpoint);

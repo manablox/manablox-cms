@@ -6,7 +6,7 @@ import { runWrite } from '@manablox/admin-sdk/lib/write';
 import { useSessionStore } from '@manablox/admin-sdk/stores/session';
 import { useSpaceStore } from '@manablox/admin-sdk/stores/space';
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import AuthLayout from '~/components/AuthLayout.vue';
 import SpaceCreateForm from '~/features/spaces/components/SpaceCreateForm.vue';
 import SpaceImportForm, {
@@ -22,6 +22,7 @@ import { useSlotItems } from '~/lib/plugins/registry';
 const session = useSessionStore();
 const spaces = useSpaceStore();
 const router = useRouter();
+const route = useRoute();
 
 type Step = 'account' | 'space' | 'done';
 const step = ref<Step>('account');
@@ -79,6 +80,9 @@ watch(current, async () => {
 
 /* --- step 1: the account ------------------------------------------------------------ */
 
+/** The setup link's token (`?token=`); without one, the form asks for it. */
+const linkToken = typeof route.query.token === 'string' ? route.query.token : '';
+const setupToken = ref(linkToken);
 const name = ref('');
 const email = ref('');
 const password = ref('');
@@ -87,7 +91,13 @@ const busy = ref(false);
 
 async function createAccount() {
   const done = await runWrite(
-    () => session.signUp(email.value, password.value, name.value || email.value),
+    () =>
+      session.signUp(
+        email.value,
+        password.value,
+        name.value || email.value,
+        setupToken.value.trim(),
+      ),
     { error, busy },
   );
   if (!done) return;
@@ -183,6 +193,15 @@ async function skip() {
       </p>
 
       <form class="mt-8 space-y-4" @submit.prevent="createAccount">
+        <TextField
+          v-if="!linkToken"
+          id="i-setup-token"
+          v-model="setupToken"
+          label="Setup token"
+          required
+          autocomplete="off"
+          hint="From the setup link in the server log, or the SETUP_TOKEN setting."
+        />
         <TextField id="i-name" v-model="name" label="Name" autocomplete="name" />
         <TextField id="i-email" v-model="email" label="Email" type="email" required autocomplete="email" />
         <TextField

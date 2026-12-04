@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { ManabloxError, type ManabloxPlugin, pluginFeatureKey, pluginId } from '@manablox/core';
 import { Hono } from 'hono';
 import {
@@ -213,15 +213,14 @@ export function adminRoutes(dir: string, options: AdminRoutesOptions = {}): Hono
   const app = new Hono();
   const root = resolve(dir);
   const bundles = adminPluginBundles(options.plugins ?? [], options.logger);
-  const page = indexPage(root, bundles);
-  // Only files that exist are kept, so this grows no larger than the build.
-  const files = new Map<string, ServedFile>();
+  const build = buildFiles(root);
+  const page = indexPage(root, bundles, build.reload);
 
   pluginBundleRoutes(app, bundles);
   app.get('/*', async (c, next) => {
     const path = c.req.path;
     if (path === '/' || path === '/index.html') return sendFile(c, await page(), 'no-cache');
-    const file = await adminFile(root, path, files);
+    const file = await build.file(path);
     if (file) return sendFile(c, file, path.startsWith('/assets/') ? IMMUTABLE : 'no-cache');
     if (!c.req.header('accept')?.includes('text/html')) return next();
     return sendFile(c, await page(), 'no-cache');
@@ -230,24 +229,58 @@ export function adminRoutes(dir: string, options: AdminRoutesOptions = {}): Hono
   return app;
 }
 
-/** The build's file at `path`; null outside `root`, when missing, or for a compressed copy. */
-async function adminFile(
-  root: string,
-  path: string,
-  files: Map<string, ServedFile>,
-): Promise<ServedFile | null> {
-  const known = files.get(path);
-  if (known) return known;
-  let file: string;
+/**
+ * The build's files, listed once and again whenever `index.html` changes (a new build). Only
+ * listed paths are looked up, by their normalised form, so a request for anything else never
+ * touches the disk and the kept entries never outnumber the build's files.
+ */
+function buildFiles(root: string): {
+  file: (path: string) => Promise<ServedFile | null>;
+  reload: () => void;
+} {
+  let listed: Promise<Set<string>> | null = null;
+  const kept = new Map<string, ServedFile>();
+  return {
+    reload: () => {
+      listed = null;
+      kept.clear();
+    },
+    async file(path) {
+      const key = buildPath(path);
+      if (!key) return null;
+      listed ??= listBuild(root);
+      if (!(await listed).has(key)) return null;
+      const known = kept.get(key);
+      if (known) return known;
+      const found = await diskFile(join(root, ...key.split('/')));
+      if (found) kept.set(key, found);
+      return found;
+    },
+  };
+}
+
+/** `/assets//x.js`, `/assets/./x.js` and `/assets/%78.js` all as `assets/x.js`; null if unreadable. */
+function buildPath(path: string): string | null {
+  let decoded: string;
   try {
-    file = resolve(root, `.${decodeURIComponent(path)}`);
+    decoded = decodeURIComponent(path);
   } catch {
     return null;
   }
-  if (!file.startsWith(root + sep) || /\.(?:br|gz)$/.test(file)) return null;
-  const found = await diskFile(file);
-  if (found) files.set(path, found);
-  return found;
+  if (decoded.includes('\0') || decoded.includes('\\')) return null;
+  const normalised = posix.normalize(`/${decoded}`).replace(/^\/+/, '');
+  return normalised && !normalised.endsWith('/') ? normalised : null;
+}
+
+/** Every file of the build but the compressed copies, as `/`-separated paths below `root`. */
+async function listBuild(root: string): Promise<Set<string>> {
+  const entries = await readdir(root, { recursive: true, withFileTypes: true }).catch(() => []);
+  const paths = new Set<string>();
+  for (const entry of entries) {
+    if (!entry.isFile() || /\.(?:br|gz)$/.test(entry.name)) continue;
+    paths.add(relative(root, join(entry.parentPath, entry.name)).split(sep).join('/'));
+  }
+  return paths;
 }
 
 /**
@@ -256,13 +289,19 @@ async function adminFile(
  * import), so they download alongside the admin's own modules. Rendered again when the
  * file changes on disk.
  */
-function indexPage(root: string, bundles: readonly ServedBundle[]): () => Promise<ServedFile> {
+function indexPage(
+  root: string,
+  bundles: readonly ServedBundle[],
+  rebuilt: () => void,
+): () => Promise<ServedFile> {
   const path = join(root, 'index.html');
   let rendered: { key: string; file: ServedFile } | null = null;
   return async () => {
     const info = await stat(path);
     const key = `${info.size}-${info.mtimeMs}`;
     if (rendered?.key !== key) {
+      // A new build brings new asset names.
+      if (rendered) rebuilt();
       const html = Buffer.from(withPlugins(readFileSync(path, 'utf8'), bundles));
       const etag = createHash('sha256').update(html).digest('base64url').slice(0, 22);
       rendered = { key, file: memoryFile('index.html', html, etag) };

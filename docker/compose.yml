@@ -88,6 +88,19 @@ services:
       SITE_FORMS_SECRET: ${SITE_FORMS_SECRET:-}
       # Private-network hosts a self-hosted AI provider may reach, as `host` or `host:port`.
       AI_ALLOWED_HOSTS: ${AI_ALLOWED_HOSTS:-}
+      # Private hosts any outgoing call may reach (a self-hosted SMTP server for workflow mail).
+      NET_ALLOWED_HOSTS: ${NET_ALLOWED_HOSTS:-}
+      # The first account signs up on the admin's /install?token=... link with it. Unset, the
+      # first start makes one and logs the link once (`docker compose logs api`).
+      SETUP_TOKEN: ${SETUP_TOKEN:-}
+      # The proxies whose client-IP header is believed, as addresses or CIDR ranges. Unset, none
+      # is: every request counts as coming from the connecting peer. Behind the admin container
+      # or another reverse proxy, all clients then share its address, its rate limits and its
+      # sign-in lockouts, so list the proxy here (only the proxy, never a whole client network).
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      # The header that proxy names the client in: `x-forwarded-for` (the default),
+      # `cf-connecting-ip` behind Cloudflare, or `x-real-ip`.
+      CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
       NODE_ENV: production
     volumes:
       - uploads:/data/uploads
@@ -123,6 +136,9 @@ services:
       STORAGE_LOCAL_PUBLIC_URL: ${STORAGE_LOCAL_PUBLIC_URL:-}
       MANABLOX_PORT: '3100'
       PORT: '3100'
+      # As for the api service: the proxy in front of it, and the header it names the client in.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
       NODE_ENV: production
     volumes:
       - uploads:/data/uploads:ro
@@ -155,6 +171,9 @@ services:
       STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
       STORAGE_LOCAL_PATH: /data/uploads
       STORAGE_LOCAL_PUBLIC_URL: ${STORAGE_LOCAL_PUBLIC_URL:-}
+      # As for the api service: the proxy in front of it, and the header it names the client in.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
       NODE_ENV: production
     volumes:
       - uploads:/data/uploads:ro

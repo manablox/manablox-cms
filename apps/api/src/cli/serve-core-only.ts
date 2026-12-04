@@ -6,6 +6,7 @@ import {
   databaseConfigFromEnv,
   defineConfig,
   envNumber,
+  envOptional,
   envString,
   requireEnv,
   storageConfigFromEnv,
@@ -15,6 +16,7 @@ import { manabloxFields } from '@manablox/fields';
 import { run } from '@manablox/server';
 
 const publicUrl = envString('PUBLIC_URL', 'http://localhost:3505');
+const setupToken = envOptional('SETUP_TOKEN');
 const plugins = [manabloxFields()];
 const config = defineConfig({
   database: databaseConfigFromEnv(),
@@ -25,6 +27,7 @@ const config = defineConfig({
   },
   auth: {
     secret: requireEnv('AUTH_SECRET'),
+    ...(setupToken ? { setupToken } : {}),
     baseUrl: publicUrl,
     trustedOrigins: [publicUrl],
     emailAndPassword: true,

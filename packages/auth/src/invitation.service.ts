@@ -15,7 +15,7 @@ import type {
   TransactionRepositories,
 } from '@manablox/db';
 import type { AuthMailSender } from './mail-sender.js';
-import { can, type Principal } from './rbac.js';
+import { can, isSuperadmin, type Principal } from './rbac.js';
 import type { UserService } from './user.service.js';
 
 /** Admin route that takes `?token=`. */
@@ -242,7 +242,7 @@ export class InvitationService {
     principal: Principal,
     grants: readonly InvitationGrant[],
   ): Promise<InvitationGrant[]> {
-    const superadmin = principal.role === 'superadmin' && !principal.allowedSpaceIds;
+    const superadmin = isSuperadmin(principal);
     if (!superadmin && grants.length === 0) {
       throw ManabloxError.validation(
         [{ key: 'invitation.grants.required', path: ['grants'] }],
@@ -335,7 +335,7 @@ export class InvitationService {
   private async requireManaged(principal: Principal, id: string): Promise<InvitationRow> {
     const row = await this.repos.invitations.findById(id);
     if (!row) throw ManabloxError.notFound('invitation.notFound', { id });
-    const superadmin = principal.role === 'superadmin' && !principal.allowedSpaceIds;
+    const superadmin = isSuperadmin(principal);
     const allowed =
       superadmin ||
       (row.grants.length > 0 &&

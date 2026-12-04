@@ -21,8 +21,8 @@ export default defineConfig({
 });
 ```
 
-Open the address of your CMS in the browser. The first account you create becomes the
-superadmin.
+Open the setup link the API logs at its first start (or `/install?token=` followed by
+`SETUP_TOKEN`). The first account you create there becomes the superadmin.
 
 ## Adding your own screens
 

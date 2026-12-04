@@ -10,9 +10,13 @@ const MESSAGES: Partial<Record<ErrorKey, string>> = {
   'auth.unauthorized': 'You are not signed in.',
   'auth.forbidden': 'You do not have permission to do that.',
   'auth.superadminRequired': 'Only an instance administrator can do that.',
+  'auth.sessionRequired': 'An API key cannot do that; sign in instead.',
   'auth.signUp.closed':
     'Sign-up is closed. Ask an instance administrator to create an account for you.',
+  'auth.signUp.setupTokenRequired':
+    'The setup token is missing or wrong. Open the setup link from the server log, or use SETUP_TOKEN.',
   'auth.tooManyAttempts': 'Too many attempts - wait a moment and try again.',
+  'auth.guardUnavailable': 'Signing in is unavailable at the moment - try again shortly.',
   'auth.mail.notConfigured': 'This installation cannot send mail.',
   'auth.mails.tooMany': 'Too many mails to this account - wait a while and try again.',
   'auth.email.unverified':
@@ -58,11 +62,14 @@ const MESSAGES: Partial<Record<ErrorKey, string>> = {
   'control.suspended': 'This instance is suspended - nothing can be changed at the moment.',
   'service.unavailable': 'This is unavailable at the moment.',
   'request.invalid': 'The server could not read that request.',
+  'request.unsupportedMediaType': 'The server only reads JSON here.',
   'internal.error': 'Something went wrong on the server.',
   'route.notFound': 'The server has nothing at that address.',
   'graphql.query.tooDeep': 'That query nests deeper than the {maxDepth} levels allowed.',
   'graphql.query.tooComplex':
     'That query asks for too much at once (limit {maxComplexity}) - request fewer fields or a smaller limit.',
+  'graphql.query.tooLarge': 'That query has more than the {maxSelections} selections checked.',
+  'graphql.body.tooLarge': 'That GraphQL request is larger than the {max} bytes allowed.',
   'graphql.introspection.disabled': 'This GraphQL endpoint does not share its schema.',
   'graphql.persisted.required': 'This GraphQL endpoint only runs its registered queries.',
   'graphql.persisted.notFound': 'This GraphQL endpoint does not know that registered query.',
@@ -241,6 +248,8 @@ const MESSAGES: Partial<Record<ErrorKey, string>> = {
   'credential.oauth.exchangeFailed':
     'The refresh token could not be exchanged - check the client id, secret and token endpoint.',
   'mail.notConfigured': 'This instance has no mail transport configured (MAIL_DRIVER).',
+  'mail.invalidUrl':
+    'Give the server as smtp://user:password@host:port or smtps://..., without anything after the port.',
   'mail.tokenMissing': '{provider} handed back no access token.',
   'mail.serviceStatus': '{service} answered with HTTP {status}: {reason}',
   'push.notConfigured': 'This instance has no push keys configured (PUSH_VAPID_*).',

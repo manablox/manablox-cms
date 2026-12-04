@@ -53,6 +53,8 @@ describe('manablox create: files', () => {
     expect(env).toContain('PUBLIC_URL=https://cms.acme.test');
     expect(env).toContain('PUBLIC_API_URL=https://content.acme.test');
     expect(env).toContain('AUTH_SECRET=AUTH');
+    // SEC-P0-7: the first account signs up with it.
+    expect(env).toContain('SETUP_TOKEN=SETUP');
     expect(env).toContain('POSTGRES_PASSWORD=PGPW');
     expect(env).toContain('POSTGRES_PUBLIC_PASSWORD=PGPUBPW');
     // A production stack sends no mail until a provider is picked, and boots without one.
@@ -63,6 +65,7 @@ describe('manablox create: files', () => {
 
     const example = file(files, '.env.example');
     expect(example).toContain('AUTH_SECRET=\n');
+    expect(example).toContain('SETUP_TOKEN=\n');
     expect(example).toContain('POSTGRES_PASSWORD=\n');
     expect(example).not.toContain('PGPW');
 

@@ -7,6 +7,7 @@ import {
   type ErrorDetail,
   ManabloxError,
   slugify,
+  smtpOptionsFromUrl,
 } from '@manablox/core';
 import { decryptSecret, encryptSecret, type Manablox, secretHint } from '@manablox/core/node';
 import type { CredentialRow, Paginated, Pagination, Repositories } from '@manablox/db';
@@ -249,6 +250,15 @@ export class CredentialService {
         });
       }
       if (value) data[field.name] = value;
+    }
+    // Read as the mail step reads it, so a URL it would refuse is refused here.
+    if (input.kind === 'smtp' && data.url) {
+      try {
+        smtpOptionsFromUrl(data.url);
+      } catch (error) {
+        if (!(error instanceof ManabloxError)) throw error;
+        problems.push({ key: 'mail.invalidUrl', path: ['data', 'url'] });
+      }
     }
     // Free-form credentials keep every given value.
     if (input.kind === 'custom') {

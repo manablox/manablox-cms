@@ -50,6 +50,8 @@ const coreDatabaseUrl = serverUrl.replace(/\/[^/?]*(\?.*)?$/, `/${databaseName}_
 const scratch = mkdtempSync(join(tmpdir(), 'manablox-e2e-'));
 
 const authSecret = 'e2e-secret-not-for-production';
+// What the install wizard signs the first account up with; an external stack sets its own.
+const setupToken = process.env.E2E_SETUP_TOKEN ?? 'e2e-setup-token-not-for-production';
 // The site process forwards form submissions to the API with it.
 const formsSecret = 'e2e-forms-secret-not-for-production';
 
@@ -118,7 +120,7 @@ export default defineConfig({
         ]
       : []),
   ],
-  metadata: { apiUrl, controlKey, siteUrl },
+  metadata: { apiUrl, controlKey, siteUrl, setupToken },
   ...(external
     ? {}
     : {
@@ -134,6 +136,7 @@ export default defineConfig({
             env: {
               DATABASE_URL: databaseUrl,
               AUTH_SECRET: authSecret,
+              SETUP_TOKEN: setupToken,
               STORAGE_LOCAL_PATH: join(scratch, 'uploads'),
               LOG_LEVEL: 'warn',
               NODE_ENV: 'test',
@@ -206,6 +209,7 @@ export default defineConfig({
             env: {
               DATABASE_URL: pluginsDatabaseUrl,
               AUTH_SECRET: authSecret,
+              SETUP_TOKEN: setupToken,
               STORAGE_LOCAL_PATH: join(scratch, 'uploads-plugins'),
               MEDIA_CACHE_PATH: join(scratch, 'media-cache-plugins'),
               LOG_LEVEL: 'warn',
@@ -226,6 +230,7 @@ export default defineConfig({
             env: {
               DATABASE_URL: coreDatabaseUrl,
               AUTH_SECRET: authSecret,
+              SETUP_TOKEN: setupToken,
               STORAGE_LOCAL_PATH: join(scratch, 'uploads-core'),
               MEDIA_CACHE_PATH: join(scratch, 'media-cache-core'),
               LOG_LEVEL: 'warn',

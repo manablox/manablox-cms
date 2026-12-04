@@ -1,3 +1,4 @@
+import { SETUP_TOKEN_HEADER } from '@manablox/core';
 import { errorFromBody } from './api-errors';
 
 /** A refusal from better-auth; `code` is its error code, e.g. `INVALID_TOKEN`. */
@@ -11,10 +12,14 @@ export class AuthError extends Error {
 }
 
 /** Calls better-auth's endpoints directly; the session is an httpOnly cookie. */
-async function call<T>(path: string, body: unknown): Promise<T> {
+async function call<T>(
+  path: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+): Promise<T> {
   const response = await fetch(`/api/auth/${path}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...headers },
     credentials: 'include',
     body: JSON.stringify(body),
   });
@@ -64,8 +69,13 @@ export const auth = {
   generateBackupCodes: (password: string) =>
     call<{ backupCodes: string[] }>('two-factor/generate-backup-codes', { password }),
 
-  signUp: (email: string, password: string, name: string) =>
-    call<{ token: string }>('sign-up/email', { email, password, name }),
+  /** The instance's first account, with the setup token from the server log or `SETUP_TOKEN`. */
+  signUp: (email: string, password: string, name: string, setupToken: string) =>
+    call<{ token: string }>(
+      'sign-up/email',
+      { email, password, name },
+      { [SETUP_TOKEN_HEADER]: setupToken },
+    ),
 
   signOut: () => call<unknown>('sign-out', {}),
 

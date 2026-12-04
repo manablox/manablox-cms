@@ -185,6 +185,7 @@ export async function create(
   // Relative when below the working directory, absolute otherwise.
   const relativeDir = relative(context.cwd, resolved.dir);
   const shown = relativeDir.startsWith('..') ? resolved.dir : relativeDir || '.';
+  const secrets = generateSecrets();
   const files = await reporter.spin(
     `Writing ${paint.path(shown)}`,
     async () => {
@@ -195,7 +196,7 @@ export async function create(
           templates: (await contribution.templates?.({ instance, values: result.values })) ?? {},
         })),
       );
-      const rendered = renderFiles(resolved, generateSecrets(), parts);
+      const rendered = renderFiles(resolved, secrets, parts);
       writeFiles(resolved.dir, rendered);
       return rendered;
     },
@@ -238,7 +239,10 @@ export async function create(
   }
 
   const pluginSteps = applied.flatMap(({ result }) => result.nextSteps?.({ started }) ?? []);
-  reporter.note('Next steps', nextSteps(resolved, shown, installed, started, pluginSteps));
+  reporter.note(
+    'Next steps',
+    nextSteps(resolved, shown, { installed, started, setupToken: secrets.setupToken }, pluginSteps),
+  );
   if (started && generatedPassword) {
     reporter.note('Administrator', [
       `email     ${resolved.adminEmail}`,
@@ -318,6 +322,7 @@ export function generateSecrets(): Secrets {
   const secret = (bytes: number) => randomBytes(bytes).toString('base64url');
   return {
     authSecret: secret(48),
+    setupToken: secret(32),
     postgresPassword: secret(24),
     databaseOwnerPassword: secret(24),
     databaseAppPassword: secret(24),
@@ -336,22 +341,22 @@ function adminLine(options: CreateOptions): string {
   return adminCommand(options).map(shellQuote).join(' ');
 }
 
-/** Opening the admin: signing in, or signing up as the first account. */
-function openAdmin(options: CreateOptions): string {
+/** Opening the admin: signing in, or signing up as the first account with the setup token. */
+function openAdmin(options: CreateOptions, setupToken: string): string {
   return options.admin
     ? `# open ${adminUrl(options)} and sign in as ${options.adminEmail}`
-    : `# open ${adminUrl(options)} and create the first account`;
+    : `# open ${adminUrl(options).replace(/\/+$/, '')}/install?token=${setupToken} and create the first account`;
 }
 
 function nextSteps(
   options: CreateOptions,
   shown: string,
-  installed: boolean,
-  started: boolean,
+  state: { installed: boolean; started: boolean; setupToken: string },
   pluginSteps: string[] = [],
 ): string[] {
+  const { installed, started, setupToken } = state;
   if (started && options.preset === 'local') {
-    const lines = [openAdmin(options)];
+    const lines = [openAdmin(options, setupToken)];
     if (options.publicApi) {
       lines.push(
         `pnpm dev:public              # in a second terminal: the public API at ${publicApiUrl(options)}, once a space exists`,
@@ -386,7 +391,7 @@ function nextSteps(
       if (options.admin) lines.push(`${adminLine(options)}   # asks for the password`);
       if (options.space) lines.push(spaceLine(options));
     }
-    lines.push(openAdmin(options));
+    lines.push(openAdmin(options, setupToken));
     if (options.publicApi)
       lines.push(`# the public API answers at ${publicApiUrl(options)} once a space exists`);
     lines.push(...pluginSteps);
@@ -398,7 +403,7 @@ function nextSteps(
       ...(options.admin ? [`${adminLine(options)}   # asks for the password`] : []),
       ...(options.space ? [spaceLine(options)] : []),
       'pnpm dev',
-      openAdmin(options),
+      openAdmin(options, setupToken),
     );
     if (options.publicApi) {
       lines.push(

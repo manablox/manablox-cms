@@ -159,15 +159,19 @@ afterAll(async () => {
 });
 
 describe('plugins.workflows.catalog', () => {
-  it('is open to any signed-in user and closed otherwise', async () => {
+  it('SEC-P0-6 needs workflows:read in the space, whose credentials it lists', async () => {
     const catalog = stub('catalog').mockResolvedValue({ events: [], actions: [], operators: [] });
-    expect(await invoke('member', 'catalog', {})).toEqual({
+    expect(await invoke('editor', 'catalog', { spaceId })).toEqual({
       events: [],
       actions: [],
       operators: [],
     });
-    expect(catalog).toHaveBeenCalledWith(null);
-    expect(await failure(null, 'catalog', {})).toMatchObject({ code: 'UNAUTHORIZED' });
+    expect(catalog).toHaveBeenCalledWith(production());
+    catalog.mockClear();
+    expect(await failure('viewer', 'catalog', { spaceId })).toMatchObject({ code: 'FORBIDDEN' });
+    expect(await failure('member', 'catalog', {})).toMatchObject({ code: 'FORBIDDEN' });
+    expect(await failure(null, 'catalog', { spaceId })).toMatchObject({ code: 'UNAUTHORIZED' });
+    expect(catalog).not.toHaveBeenCalled();
   });
 
   it('serves trigger kinds, field kinds and per-kind entries of the real catalogue', async () => {

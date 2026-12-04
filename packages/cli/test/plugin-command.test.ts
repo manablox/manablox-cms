@@ -45,7 +45,7 @@ function snapshot(dir: string): Record<string, string> {
       if (statSync(path).isDirectory()) walk(path);
       else
         out[relative(dir, path)] = readFileSync(path, 'utf8')
-          .replace(/^([A-Z_]*(?:SECRET|PASSWORD))=.+$/gm, '$1=<secret>')
+          .replace(/^([A-Z_]*(?:SECRET|PASSWORD|TOKEN))=.+$/gm, '$1=<secret>')
           .replace(/:\/\/(\w+):[^@\s]+@/g, '://$1:<secret>@');
     }
   };

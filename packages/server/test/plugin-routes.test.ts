@@ -29,6 +29,7 @@ import {
   pluginServer,
 } from '../src/surfaces/plugins.js';
 import { hostedPlugin } from './helpers/hosted-mode.js';
+import { freshPeer } from './helpers/peer.js';
 import { stubRuntime } from './helpers/runtime.js';
 
 const KEY = 'plugin-routes-key-0123456789abcdef';
@@ -143,7 +144,6 @@ const setState = (scope: string, state: { status: string } | null) =>
       ? control('/instance/state', 'PUT', state)
       : control(`/settings?scope=${scope}`, 'PATCH', { state });
 
-let ipSeq = 0;
 const call = (
   path: string,
   headers: Record<string, string> = {},
@@ -152,8 +152,10 @@ const call = (
   (init.app ?? apiApp).request(
     new Request(`http://${init.host ?? 'api.plugins.test'}${path}`, {
       method: init.method ?? 'GET',
-      headers: { 'x-forwarded-for': `198.51.100.${(++ipSeq % 250) + 1}`, ...headers },
+      headers,
     }),
+    undefined,
+    freshPeer(),
   );
 
 const withKey = (key: string, headers: Record<string, string> = {}) => ({

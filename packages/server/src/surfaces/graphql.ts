@@ -25,6 +25,7 @@ import {
   DeliveryReader,
 } from '@manablox/services';
 import type { Context, Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import type { Runtime } from '../bootstrap.js';
 import { errorResponse } from '../errors.js';
 import { principal, principalOf } from '../middleware/principal.js';
@@ -64,7 +65,15 @@ export function mountGraphQL(app: Hono, runtime: Runtime, mode: SurfaceMode): vo
     when: (c) => !mode.isPublic && c.req.header(previewHeader) !== undefined,
   });
 
-  app.all(manablox.config.graphql.path, wantsPreview, async (c) => {
+  // Before anything reads the body; parsing and the limit rules only see what fits.
+  const maxBodyBytes = manablox.config.graphql.maxBodyBytes;
+  const sized = bodyLimit({
+    maxSize: maxBodyBytes,
+    onError: (c) =>
+      errorResponse(c, ManabloxError.tooLarge('graphql.body.tooLarge', { max: maxBodyBytes })),
+  });
+
+  app.all(manablox.config.graphql.path, sized, wantsPreview, async (c) => {
     // Shared with the yoga context, so the plugins fill it for the cache middleware.
     const delivery: ResponseMeta = {};
     c.set('delivery', delivery);

@@ -42,8 +42,8 @@ pnpm migrate            # applies the schema{{#if !sqlite}} as the owner role{{/
 pnpm dev                # the management API and the admin at __ADMIN_URL__, restarts on change
 ```
 
-Open <__ADMIN_URL__>. The first account you create becomes the instance superadmin; sign-up
-closes after it. Create a space.
+Open <__ADMIN_URL__>/install?token=, followed by `SETUP_TOKEN` from `.env`. The first account
+you create there becomes the instance superadmin; sign-up closes after it. Create a space.
 {{#if publicApi}}
 
 In a second terminal, `pnpm dev:public` starts the public delivery API at <__PUBLIC_API_URL__>. Until

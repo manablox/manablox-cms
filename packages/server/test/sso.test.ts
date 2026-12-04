@@ -10,6 +10,7 @@ import { createApp } from '../src/app.js';
 import { bootstrap, type ManagementRuntime, requireManagement } from '../src/bootstrap.js';
 import { type FakeOidcProvider, startFakeOidc } from './helpers/fake-oidc.js';
 import { type SamlFixture, samlFixture } from './helpers/fake-saml.js';
+import { freshPeer, peer } from './helpers/peer.js';
 
 const KEY = 'sso-control-key-0123456789';
 const ADMIN = 'http://admin.sso.test';
@@ -55,32 +56,30 @@ class Jar {
   }
 }
 
-let ipSeq = 0;
 const headers = (jar: Jar) => ({
   'content-type': 'application/json',
   origin: ADMIN,
-  'x-forwarded-for': `203.0.113.${(++ipSeq % 250) + 1}`,
   ...(jar.header ? { cookie: jar.header } : {}),
 });
 
 /** better-auth's endpoints. */
 const auth = async (jar: Jar, path: string, body: unknown = {}) =>
   jar.keep(
-    await app.request(`/api/auth/${path}`, {
-      method: 'POST',
-      headers: headers(jar),
-      body: JSON.stringify(body),
-    }),
+    await app.request(
+      `/api/auth/${path}`,
+      { method: 'POST', headers: headers(jar), body: JSON.stringify(body) },
+      freshPeer('203.0.113'),
+    ),
   );
 
 /** A management procedure over REST. */
 const rest = async (jar: Jar, path: string, body: unknown = {}) =>
   jar.keep(
-    await app.request(`/api/v1/${path}`, {
-      method: 'POST',
-      headers: headers(jar),
-      body: JSON.stringify(body),
-    }),
+    await app.request(
+      `/api/v1/${path}`,
+      { method: 'POST', headers: headers(jar), body: JSON.stringify(body) },
+      freshPeer('203.0.113'),
+    ),
   );
 
 const control = (path: string, method: string, body?: unknown) =>
@@ -506,15 +505,18 @@ async function samlStart(jar: Jar): Promise<URL> {
 /** Posts a SAML response to the ACS as the browser in `jar`. */
 async function samlPost(jar: Jar, body: Record<string, string>) {
   return jar.keep(
-    await app.request(ACS, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/x-www-form-urlencoded',
-        ...(jar.header ? { cookie: jar.header } : {}),
-        'x-forwarded-for': `203.0.113.${(++ipSeq % 250) + 1}`,
+    await app.request(
+      ACS,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          ...(jar.header ? { cookie: jar.header } : {}),
+        },
+        body: new URLSearchParams(body).toString(),
       },
-      body: new URLSearchParams(body).toString(),
-    }),
+      freshPeer('203.0.113'),
+    ),
   );
 }
 
@@ -584,15 +586,15 @@ describe('SAML', () => {
       nameId: 'mo@corp.test',
     });
     const acs = jar.keep(
-      await app.request('/api/auth/sso/saml2/sp/acs/corp', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/x-www-form-urlencoded',
-          cookie: jar.header,
-          'x-forwarded-for': '203.0.113.9',
+      await app.request(
+        '/api/auth/sso/saml2/sp/acs/corp',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: jar.header },
+          body: new URLSearchParams(posted).toString(),
         },
-        body: new URLSearchParams(posted).toString(),
-      }),
+        peer('203.0.113.9'),
+      ),
     );
     expect(acs.status, await acs.clone().text()).toBe(302);
     expect(acs.headers.get('location')).toBe(`${ADMIN}/`);

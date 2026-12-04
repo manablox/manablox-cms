@@ -71,3 +71,50 @@ describe('graphql filter relations', () => {
     expect(await response.json()).toEqual({ data: { contentsPage: { items: [{ id: 'c0' }] } } });
   });
 });
+
+describe('SEC-P0-2 graphql request size', () => {
+  const request = (body: string, headers: Record<string, string> = {}) =>
+    new Request('http://public.test/graphql', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body,
+    });
+
+  it('answers 413 to a body over graphql.maxBodyBytes, declared or streamed', async () => {
+    const { runtime } = stubRuntime({
+      server: { mode: 'public' as const },
+      publicApi: { spaceId: ids.space },
+      cache: { enabled: false },
+      graphql: { maxBodyBytes: 1000 },
+    });
+    await initialised(runtime);
+    const app = await createApp(runtime);
+    const query = JSON.stringify({ query: `{ __typename ${' '.repeat(2000)} }` });
+
+    const declared = await app.request(request(query));
+    expect(declared.status).toBe(413);
+    expect(await declared.json()).toMatchObject({
+      errors: [{ extensions: { key: 'graphql.body.tooLarge', status: 413 } }],
+    });
+
+    // Without a length the body is counted while it streams.
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(query));
+        controller.close();
+      },
+    });
+    const streamed = await app.request(
+      new Request('http://public.test/graphql', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: stream,
+        duplex: 'half',
+      } as RequestInit),
+    );
+    expect(streamed.status).toBe(413);
+
+    const fits = await app.request(request(JSON.stringify({ query: '{ __typename }' })));
+    expect(fits.status).toBe(200);
+  });
+});

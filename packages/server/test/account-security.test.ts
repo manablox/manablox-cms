@@ -8,6 +8,7 @@ import type { Hono } from 'hono';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { bootstrap, type ManagementRuntime, requireManagement } from '../src/bootstrap.js';
+import { freshPeer } from './helpers/peer.js';
 
 const KEY = 'account-security-key-0123456789';
 const ADMIN = 'http://admin.security.test';
@@ -49,32 +50,30 @@ class Jar {
   }
 }
 
-let ipSeq = 0;
 const headers = (jar: Jar) => ({
   'content-type': 'application/json',
   origin: ADMIN,
-  'x-forwarded-for': `203.0.113.${(++ipSeq % 250) + 1}`,
   ...(jar.header ? { cookie: jar.header } : {}),
 });
 
 /** better-auth's endpoints. */
 const auth = async (jar: Jar, path: string, body: unknown = {}) =>
   jar.keep(
-    await app.request(`/api/auth/${path}`, {
-      method: 'POST',
-      headers: headers(jar),
-      body: JSON.stringify(body),
-    }),
+    await app.request(
+      `/api/auth/${path}`,
+      { method: 'POST', headers: headers(jar), body: JSON.stringify(body) },
+      freshPeer('203.0.113'),
+    ),
   );
 
 /** A management procedure over REST. */
 const rest = async (jar: Jar, path: string, body: unknown = {}) =>
   jar.keep(
-    await app.request(`/api/v1/${path}`, {
-      method: 'POST',
-      headers: headers(jar),
-      body: JSON.stringify(body),
-    }),
+    await app.request(
+      `/api/v1/${path}`,
+      { method: 'POST', headers: headers(jar), body: JSON.stringify(body) },
+      freshPeer('203.0.113'),
+    ),
   );
 
 const control = (path: string, method: string, body?: unknown) =>

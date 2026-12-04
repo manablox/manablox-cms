@@ -1565,6 +1565,9 @@ importers:
       '@manablox/fields':
         specifier: workspace:*
         version: link:../fields
+      '@orpc/server':
+        specifier: 'catalog:'
+        version: 1.17.3(crossws@0.4.12(srvx@0.11.22))(ws@8.23.1)
       '@tailwindcss/vite':
         specifier: 'catalog:'
         version: 4.3.5(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))

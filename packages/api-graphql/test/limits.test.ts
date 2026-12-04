@@ -6,6 +6,7 @@ import {
   depthLimitPlugin,
   disableIntrospectionPlugin,
   persistedOperationsPlugin,
+  tokenLimitPlugin,
 } from '../src/limits.js';
 
 const schema = buildSdl(`
@@ -155,6 +156,67 @@ describe('complexityLimitPlugin', () => {
       query: '{ node { ...A } } fragment A on Node { ...B } fragment B on Node { ...A }',
     });
     expect(cyclic.errors?.map((error) => error.extensions?.code)).toContain('QUERY_TOO_COMPLEX');
+  });
+});
+
+describe('SEC-P0-2 fragment chains', () => {
+  // Every fragment spreads the next one twice, so walking each spread again costs 2^n.
+  const chain = (n: number, body: (next: string) => string) => {
+    const parts = ['query { node { ...F0 } }'];
+    for (let i = 0; i < n; i++) parts.push(`fragment F${i} on Node { ${body(`F${i + 1}`)} }`);
+    parts.push(`fragment F${n} on Node { id }`);
+    return parts.join('\n');
+  };
+  const run = serve([depthLimitPlugin(12), complexityLimitPlugin(5000)]);
+  // Far above the few milliseconds it takes, far below the hours the old walk needed at n = 30;
+  // generous because the full gate runs many suites at once.
+  const BUDGET_MS = 500;
+
+  it('rejects a doubling chain by its cost, without walking it 2^n times', async () => {
+    const started = performance.now();
+    const body = await run({ query: chain(30, (next) => `id ...${next} ...${next}`) });
+    expect(performance.now() - started).toBeLessThan(BUDGET_MS);
+    expect(code(body)).toBe('QUERY_TOO_COMPLEX');
+  });
+
+  it('rejects a nesting chain by its depth, without walking it 2^n times', async () => {
+    const started = performance.now();
+    const body = await run({
+      query: chain(30, (next) => `parent { ...${next} } children(limit: 1) { ...${next} }`),
+    });
+    expect(performance.now() - started).toBeLessThan(BUDGET_MS);
+    expect(body.errors?.map((error) => error.extensions?.code)).toContain('QUERY_TOO_DEEP');
+  });
+
+  it('still prices a fragment spread in several places at each place', async () => {
+    const limited = serve([complexityLimitPlugin(50, 10)]);
+    // F costs 4 (`parent { id }` is two); `node` 1 + 4, the page 1 + 20 * (1 + 4): 106.
+    const body = await limited({
+      query:
+        '{ node { ...F } contentsPage(limit: 20) { items { ...F } } } fragment F on Node { id name parent { id } }',
+    });
+    expect(body.errors?.[0]?.message).toMatch(/estimated 106\)/);
+  });
+
+  it('refuses a document with more selections than it checks', async () => {
+    const fields = Array.from({ length: 10_001 }, (_, i) => `a${i}: id`).join(' ');
+    const body = await serve([depthLimitPlugin(12)])({ query: `{ node { ${fields} } }` });
+    expect(body.errors?.[0]?.extensions).toMatchObject({
+      code: 'QUERY_TOO_LARGE',
+      key: 'graphql.query.tooLarge',
+    });
+  });
+});
+
+describe('SEC-P0-2 tokenLimitPlugin', () => {
+  const run = serve([tokenLimitPlugin(50)]);
+
+  it('stops parsing a document past the token limit', async () => {
+    expect((await run({ query: '{ node { id name } }' })).errors).toBeUndefined();
+    const fields = Array.from({ length: 60 }, (_, i) => `a${i}: id`).join(' ');
+    const body = await run({ query: `{ node { ${fields} } }` });
+    // graphql-js words it "more that 50 tokens".
+    expect(body.errors?.[0]?.message).toMatch(/Document contains more th\w+ 50 tokens/);
   });
 });
 

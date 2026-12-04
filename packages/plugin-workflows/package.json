@@ -87,6 +87,7 @@
     "@manablox/config-typescript": "workspace:*",
     "@manablox/config-vitest": "workspace:*",
     "@manablox/fields": "workspace:*",
+    "@orpc/server": "catalog:",
     "@tailwindcss/vite": "catalog:",
     "@types/node": "catalog:",
     "@types/nodemailer": "catalog:",

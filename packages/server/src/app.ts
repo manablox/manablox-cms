@@ -8,6 +8,7 @@ import {
 import { Hono } from 'hono';
 import { type Runtime, requireManagement } from './bootstrap.js';
 import { errorResponse, notFound } from './errors.js';
+import { firstAccountLock } from './first-account.js';
 import { authGuard } from './middleware/auth-guard.js';
 import { contentSecurityPolicy } from './middleware/csp.js';
 import { stateGate } from './middleware/state-gate.js';
@@ -71,6 +72,7 @@ export async function createApp(runtime: Runtime, options: CreateAppOptions = {}
           runtime.manablox.logger.warn({ err: error }, 'auth guard store unavailable'),
       }),
     );
+    app.post('/api/auth/sign-up/*', firstAccountLock(runtime));
     app.all('/api/auth/*', (c) => runtime.auth.handler(c.req.raw));
   }
   if (scopes.has('rpc')) {

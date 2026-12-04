@@ -23,11 +23,13 @@ export const ERROR_KEYS = [
   'spaceGroup.notFound',
   'spaceGroup.externalId.taken',
   'request.invalid',
+  'request.unsupportedMediaType',
   'route.notFound',
   'service.unavailable',
 
   'auth.unauthorized',
   'auth.tooManyAttempts',
+  'auth.guardUnavailable',
 
   'config.invalid',
   'config.scope.unknown',
@@ -39,6 +41,7 @@ export const ERROR_KEYS = [
   'config.database.urlMissing',
   'config.database.urlUnsupported',
   'config.auth.secretMissing',
+  'config.auth.setupTokenTooShort',
   'config.admin.notFound',
   'config.cors.credentialedWildcard',
   'config.control.keyMissing',
@@ -46,10 +49,13 @@ export const ERROR_KEYS = [
   'config.control.webhookSecretMissing',
   'config.control.allowedIpInvalid',
   'config.server.trustedProxyInvalid',
+  'config.server.clientIpHeaderInvalid',
 
   'auth.forbidden',
   'auth.superadminRequired',
+  'auth.sessionRequired',
   'auth.signUp.closed',
+  'auth.signUp.setupTokenRequired',
   'auth.mail.notConfigured',
   'auth.mails.tooMany',
   'auth.email.unverified',
@@ -151,6 +157,8 @@ export const ERROR_KEYS = [
 
   'graphql.query.tooDeep',
   'graphql.query.tooComplex',
+  'graphql.query.tooLarge',
+  'graphql.body.tooLarge',
   'graphql.introspection.disabled',
   'graphql.persisted.required',
   'graphql.persisted.notFound',
@@ -270,6 +278,7 @@ export const ERROR_KEYS = [
   'role.permission.unknown',
 
   'mail.notConfigured',
+  'mail.invalidUrl',
   'mail.tokenMissing',
   'mail.serviceStatus',
   'push.notConfigured',

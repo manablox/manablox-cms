@@ -16,7 +16,7 @@ import {
   type UsageNotice,
 } from '@manablox/core';
 import { z } from 'zod';
-import { authed, base, superadmin, superadminWrite } from '../base.js';
+import { authed, base, sessionOnly, superadmin, superadminWrite } from '../base.js';
 import type { RpcContext } from '../context.js';
 import { pagination, searchTerm, uuid } from '../schemas.js';
 
@@ -256,7 +256,7 @@ export const userRouter = {
    * The caller's name and email; not the instance role. With mail, a new email waits for the
    * link sent to it (`emailChange`); without, it applies at once.
    */
-  updateProfile: authed
+  updateProfile: sessionOnly
     .input(z.object({ name: displayName.optional(), email: email.optional() }))
     .handler(async ({ input, context }) => {
       const userId = context.principal.userId;
@@ -279,7 +279,7 @@ export const userRouter = {
     ),
 
   /** Changes the caller's password. Other sessions stay signed in. */
-  changePassword: authed
+  changePassword: sessionOnly
     .input(z.object({ currentPassword: z.string().min(1).max(200), password }))
     .handler(async ({ input, context }) => {
       await context.users.changePassword(
@@ -290,9 +290,11 @@ export const userRouter = {
       return { ok: true };
     }),
 
-  apiKeys: authed.handler(async ({ context }) => context.apiKeys.list(context.principal.userId)),
+  apiKeys: sessionOnly.handler(async ({ context }) =>
+    context.apiKeys.list(context.principal.userId),
+  ),
 
-  issueApiKey: authed
+  issueApiKey: sessionOnly
     .input(
       z.object({
         name: z.string().min(1).max(100),
@@ -343,7 +345,7 @@ export const userRouter = {
       });
     }),
 
-  revokeApiKey: authed.input(z.object({ id: uuid })).handler(async ({ input, context }) => {
+  revokeApiKey: sessionOnly.input(z.object({ id: uuid })).handler(async ({ input, context }) => {
     // Only the caller's own keys.
     const own = await context.apiKeys.list(context.principal.userId);
     if (!own.some((key) => key.id === input.id)) return { ok: false };

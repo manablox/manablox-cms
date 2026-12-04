@@ -37,7 +37,7 @@ import {
 } from './base.js';
 import type { RpcContext } from './context.js';
 
-export { toOrpcError } from './base.js';
+export { type ProcedureGuard, procedureGuards, toOrpcError } from './base.js';
 export type { RpcContext, RpcRuntime } from './context.js';
 export {
   allowedTypeIdsIn,

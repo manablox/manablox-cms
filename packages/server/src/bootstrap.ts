@@ -17,6 +17,7 @@ import {
   type RedirectService,
   type SnapshotService,
 } from '@manablox/services';
+import { announceSetup } from './first-account.js';
 import { countQuery } from './middleware/query-count.js';
 import { bootPlugins, checkPluginResources, startPlugins } from './plugin-runtime.js';
 import {
@@ -191,6 +192,7 @@ async function startManagement(
   started: { eventDelivery: ControlEventDelivery | null; pluginSchedule: JobSchedule },
 ): Promise<void> {
   const { manablox, jobs } = base;
+  if (manablox.config.server.scopes.includes('auth')) await announceSetup(base);
   managed.schedule.start();
   const { 'controls:deliverEvents': deliverEvery, ...maintenance } = MAINTENANCE_SCHEDULE;
   await jobs.schedule({

@@ -22,6 +22,7 @@ import { plugins } from './manablox.plugins.ts';
  * the CLI loads a `.env` beside this file, and the shell wins over it.
  */
 const publicUrl = envString('PUBLIC_URL', '__ADMIN_URL__');
+const setupToken = envOptional('SETUP_TOKEN');
 // The admin is served by this process, so it is same-origin and needs no CORS entry.
 // List only your own frontends that call the management API from a browser.
 const browserOrigins = envList('CORS_ORIGINS', []);
@@ -52,12 +53,17 @@ export default defineConfig({
   graphql: {
     path: '/graphql',
     maxDepth: envNumber('GRAPHQL_MAX_DEPTH', 12),
+    // Parsing stops past this many tokens; larger request bodies get 413.
+    maxTokens: envNumber('GRAPHQL_MAX_TOKENS', 10_000),
+    maxBodyBytes: envNumber('GRAPHQL_MAX_BODY_BYTES', 100_000),
     introspection: process.env.NODE_ENV !== 'production',
     previewHeader: 'x-manablox-preview',
   },
 
   auth: {
     secret: requireEnv('AUTH_SECRET'),
+    // The first account's sign-up; without it the first start logs a setup link.
+    ...(setupToken ? { setupToken } : {}),
     baseUrl: publicUrl,
     trustedOrigins: [publicUrl, ...browserOrigins],
     emailAndPassword: true,
@@ -86,6 +92,8 @@ export default defineConfig({
   // reach private addresses unless this is on.
   net: {
     allowPrivateNetwork: envBoolean('NET_ALLOW_PRIVATE_NETWORK', false),
+    // Private hosts reachable anyway, as `host` or `host:port`, e.g. a self-hosted SMTP server.
+    allowHosts: envList('NET_ALLOWED_HOSTS', []),
   },
 
   // The feature plugins are in manablox.plugins.ts, which `manablox plugin` edits.

@@ -8,7 +8,7 @@ import {
 } from './config-merge.js';
 import { type ContentTypeInput, defineContentType } from './content-type.js';
 import type { CredentialDefinition } from './credential-define.js';
-import { controlApiConfigFromEnv, envTrustedProxies } from './env.js';
+import { controlApiConfigFromEnv, envClientIpHeader, envTrustedProxies } from './env.js';
 import { ManabloxError, ValidationCollector } from './errors.js';
 import type { LoggingConfig } from './logger.node.js';
 import {
@@ -24,6 +24,8 @@ import { registerPluginCatalogue } from './plugin-catalogue.js';
 import { checkContributions } from './plugin-contributions.js';
 import { orderPlugins } from './plugin-graph.js';
 import {
+  CLIENT_IP_HEADERS,
+  type ClientIpHeader,
   type ControlApiConfig,
   expandScopes,
   type GraphQLConfig,
@@ -64,12 +66,23 @@ export function databaseDialect(url: string): DatabaseDialect | null {
   return null;
 }
 
+/** The header the first account's sign-up carries the setup token in. */
+export const SETUP_TOKEN_HEADER = 'x-manablox-setup-token';
+
+/** Shortest `auth.setupToken` accepted. */
+export const MIN_SETUP_TOKEN_LENGTH = 32;
+
 export interface AuthConfig {
   secret: string;
   baseUrl?: string;
   trustedOrigins?: string[];
   emailAndPassword?: boolean;
   sessionMaxAge?: number;
+  /**
+   * The token the first account signs up with (`SETUP_TOKEN`), at least 32 characters. Unset,
+   * the first start makes one, keeps only its hash and logs the setup link with it once.
+   */
+  setupToken?: string;
 }
 
 export interface CacheConfig {
@@ -105,6 +118,11 @@ export interface NetConfig {
   maxResponseBytes?: number;
   /** Redirects followed by one request; every hop is address-checked again. */
   maxRedirects?: number;
+  /**
+   * Private hosts outbound calls may reach anyway, as `host` or `host:port` (a self-hosted mail
+   * server or API). Narrower than `allowPrivateNetwork`.
+   */
+  allowHosts?: string[];
 }
 
 /**
@@ -247,6 +265,8 @@ export function resolveConfig(config: ManabloxConfig): ResolvedConfig {
       path: config.graphql?.path ?? '/graphql',
       maxDepth: config.graphql?.maxDepth ?? 12,
       maxComplexity: config.graphql?.maxComplexity ?? 5000,
+      maxTokens: config.graphql?.maxTokens ?? 10_000,
+      maxBodyBytes: config.graphql?.maxBodyBytes ?? 100_000,
       introspection: config.graphql?.introspection ?? process.env.NODE_ENV !== 'production',
       ...(config.graphql?.previewHeader ? { previewHeader: config.graphql.previewHeader } : {}),
     },
@@ -271,6 +291,7 @@ export function resolveConfig(config: ManabloxConfig): ResolvedConfig {
       allowPrivateNetwork: config.net?.allowPrivateNetwork ?? false,
       maxResponseBytes: config.net?.maxResponseBytes ?? 2_000_000,
       maxRedirects: config.net?.maxRedirects ?? 3,
+      allowHosts: config.net?.allowHosts ?? [],
     },
     fieldTypes,
     contentTypes,
@@ -357,6 +378,9 @@ function resolveServer(config: ManabloxConfig, plugins: readonly ManabloxPlugin[
     cors: config.server?.cors ?? { origin: '*' as const, credentials: false },
     rateLimit: config.server?.rateLimit ?? { window: 60_000, max: 600 },
     ...trustedProxiesOf(config.server?.trustedProxies),
+    clientIpHeader: (config.server?.clientIpHeader ??
+      envClientIpHeader() ??
+      'x-forwarded-for') as ClientIpHeader,
   };
 }
 
@@ -445,6 +469,17 @@ export function validateConfig(config: ManabloxConfig): void {
     });
   }
 
+  const clientIpHeader = config.server?.clientIpHeader ?? envClientIpHeader();
+  if (
+    clientIpHeader !== undefined &&
+    !(CLIENT_IP_HEADERS as readonly string[]).includes(clientIpHeader)
+  ) {
+    collector.add('config.server.clientIpHeaderInvalid', ['server', 'clientIpHeader'], {
+      header: clientIpHeader,
+      known: CLIENT_IP_HEADERS.join(', '),
+    });
+  }
+
   const port = config.server?.port;
   if (port !== undefined && (!Number.isInteger(port) || port < 0 || port > 65_535)) {
     collector.add('config.port.invalid', ['server', 'port'], { port });
@@ -468,6 +503,12 @@ export function validateConfig(config: ManabloxConfig): void {
     collector.add('config.database.urlUnsupported', ['database', 'url']);
   }
   if (!config.auth?.secret) collector.add('config.auth.secretMissing', ['auth', 'secret']);
+  const setupToken = config.auth?.setupToken;
+  if (setupToken !== undefined && setupToken.length < MIN_SETUP_TOKEN_LENGTH) {
+    collector.add('config.auth.setupTokenTooShort', ['auth', 'setupToken'], {
+      min: MIN_SETUP_TOKEN_LENGTH,
+    });
+  }
 
   collector.throwIfAny('config.invalid');
 }

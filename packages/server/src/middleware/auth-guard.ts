@@ -9,6 +9,8 @@ export { backoffFor } from '@manablox/cache';
 /**
  * Brute-force guard for credential routes (`auth.signIn`): exponential backoff per address and
  * per account, cleared on success, with every refusal audited. Shared through the store.
+ * Their bodies must be JSON, which is all the guard reads the account from, and while the
+ * store cannot be asked the routes answer 503 rather than go unguarded.
  */
 
 /** Auth paths that carry a credential. */
@@ -42,7 +44,7 @@ export interface AuthGuardOptions {
   }) => void | Promise<void>;
   /** Clock of the default store. */
   now?: () => number;
-  /** A failing store lets the attempt through; this receives the error. */
+  /** Receives a store error; the attempt is refused with 503 while the store fails. */
   onError?: (error: unknown) => void;
 }
 
@@ -72,6 +74,14 @@ export function authGuard(options: AuthGuardOptions = {}): MiddlewareHandler {
   return async (c, next) => {
     const route = c.req.path.slice(c.req.path.indexOf('/api/auth/') + '/api/auth/'.length);
     if (!GUARDED.some((prefix) => route.startsWith(prefix))) return next();
+    // better-auth also reads form bodies, which would name no account here.
+    if (
+      c.req.method !== 'GET' &&
+      c.req.method !== 'HEAD' &&
+      !isJson(c.req.header('content-type'))
+    ) {
+      return errorResponse(c, ManabloxError.unsupportedMediaType());
+    }
     const policy = await policyOf();
     if (!policy) return next();
 
@@ -89,7 +99,13 @@ export function authGuard(options: AuthGuardOptions = {}): MiddlewareHandler {
     const requestId = c.get('requestId');
     if (requestId) detail.requestId = requestId;
 
-    const wait = await safely(() => store.blocked(keys), 0);
+    let wait: number;
+    try {
+      wait = await store.blocked(keys);
+    } catch (error) {
+      options.onError?.(error);
+      return errorResponse(c, ManabloxError.unavailable('auth.guardUnavailable'));
+    }
     if (wait > 0) {
       const retryAfter = Math.ceil(wait / 1000);
       c.header('retry-after', String(retryAfter));
@@ -120,10 +136,15 @@ export function authGuard(options: AuthGuardOptions = {}): MiddlewareHandler {
   };
 }
 
+/** `application/json`, with or without parameters. */
+function isJson(contentType: string | undefined): boolean {
+  return contentType?.split(';')[0]?.trim().toLowerCase() === 'application/json';
+}
+
 /** The email an attempt names, if any. Never throws. */
 async function accountFrom(request: Request): Promise<string | null> {
   if (request.method !== 'POST') return null;
-  if (!request.headers.get('content-type')?.includes('json')) return null;
+  if (!isJson(request.headers.get('content-type') ?? undefined)) return null;
   try {
     const body = (await request.json()) as { email?: unknown; newEmail?: unknown };
     const email = body.email ?? body.newEmail;

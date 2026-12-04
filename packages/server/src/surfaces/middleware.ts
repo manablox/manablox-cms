@@ -1,4 +1,4 @@
-import { configRateRule } from '@manablox/core';
+import { configRateRule, RESOLVED_IP_HEADER } from '@manablox/core';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
 import { cors } from 'hono/cors';
 import { requestId } from 'hono/request-id';
@@ -30,10 +30,14 @@ export function mountMiddleware(
   const { manablox } = runtime;
   const resolveIp = clientIpResolver(
     trustedProxyList(manablox.config.server.trustedProxies, manablox.logger),
+    manablox.config.server.clientIpHeader,
   );
 
   app.use('*', async (c, next) => {
-    c.set('clientIp', resolveIp(c));
+    const ip = resolveIp(c);
+    c.set('clientIp', ip);
+    // Replaces a client-sent value; auth and audit read the IP from this header only.
+    c.req.raw.headers.set(RESOLVED_IP_HEADER, ip);
     await next();
   });
   app.use('*', attribution());

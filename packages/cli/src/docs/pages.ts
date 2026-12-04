@@ -68,6 +68,7 @@ and the SDK exposes keys unchanged.
 | \`not_found\` | 404 | The named thing does not exist, or is not visible to the caller. |
 | \`conflict\` | 409 | The write collides with the current state: a stale version, a duplicate. |
 | \`too_large\` | 413 | The body is larger than the limit, e.g. an upload past the file size limit. |
+| \`unsupported_media_type\` | 415 | The body is not of a type the route reads, e.g. a form where JSON is required. |
 | \`rate_limited\` | 429 | Too many requests; wait for the \`retry-after\` header. |
 | \`unavailable\` | 503 | The instance cannot serve yet, e.g. a public API with no space to serve. |
 | \`internal\` | 500 | A bug or an outage. Masked on a public instance. |

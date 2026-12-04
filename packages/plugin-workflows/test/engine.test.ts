@@ -682,6 +682,28 @@ describe('credentials', () => {
       key: 'credential.notFound',
     });
   });
+
+  it('SEC-P0-1 refuses an SMTP URL the mail step would refuse, when it is saved', async () => {
+    const input = (url: string) => ({
+      name: 'Mailbox',
+      kind: 'smtp' as const,
+      data: { url, from: 'bot@example.com' },
+    });
+    for (const url of [
+      'smtp://mail.test?sendmail=true&path=/usr/bin/id',
+      'sendmail:///usr/bin/id',
+      'smtp://mail.test:25/#x',
+    ]) {
+      await expect(credentials.create(spaceId, input(url)), url).rejects.toMatchObject({
+        key: 'credential.validation.failed',
+        details: [{ key: 'mail.invalidUrl', path: ['data', 'url'] }],
+      });
+    }
+    const saved = await credentials.create(spaceId, input('smtps://user:pass@mail.test:465'));
+    await expect(
+      credentials.update(spaceId, saved.id, input('smtps://mail.test?transport=sendmail')),
+    ).rejects.toMatchObject({ details: [{ key: 'mail.invalidUrl' }] });
+  });
 });
 
 describe('scheduled workflows', () => {

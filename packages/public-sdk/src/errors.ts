@@ -17,7 +17,7 @@ export interface ErrorDetail {
 export interface TransportError {
   /** Stable identifier to match on or translate, e.g. `content.notFound`. */
   key: string;
-  /** `validation`, `not_found`, `conflict`, `forbidden`, `unauthorized`, `bad_request`, `too_large`, `rate_limited`, `unavailable` or `internal`. */
+  /** `validation`, `not_found`, `conflict`, `forbidden`, `unauthorized`, `bad_request`, `too_large`, `unsupported_media_type`, `rate_limited`, `unavailable` or `internal`. */
   kind: string;
   status: number;
   message: string;

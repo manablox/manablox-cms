@@ -51,10 +51,16 @@ export interface ServerConfig {
   /** Requests per minute per IP, per scope. */
   rateLimit?: { window: number; max: number } | false;
   /**
-   * Proxies (addresses or CIDR ranges) whose client-IP headers are believed; `[]` believes
-   * none. Unset believes every peer's headers. Defaults to `TRUSTED_PROXIES`.
+   * Proxies (addresses or CIDR ranges) whose client-IP header is believed. Unset or `[]`
+   * believes none: the client is the connecting peer. Defaults to `TRUSTED_PROXIES`.
    */
   trustedProxies?: string[];
+  /**
+   * The header a trusted proxy names the client in. `x-forwarded-for` (the default) is walked
+   * from the right past trusted hops; `cf-connecting-ip` and `x-real-ip` hold one address.
+   * Defaults to `CLIENT_IP_HEADER`.
+   */
+  clientIpHeader?: ClientIpHeader;
   /** Which scopes this process mounts. */
   scopes?: ServerScope[];
   /** Defaults to `management`; a plugin mode needs its plugin in `plugins`. */
@@ -131,10 +137,25 @@ export interface PublicApiConfig {
   };
 }
 
+/**
+ * The client IP the server resolved, set on every request it handles and overwriting any value
+ * the client sent. Audit details and better-auth read the IP from here only.
+ */
+export const RESOLVED_IP_HEADER = 'x-manablox-client-ip';
+
+/** Headers a trusted proxy may name the client in. */
+export const CLIENT_IP_HEADERS = ['x-forwarded-for', 'cf-connecting-ip', 'x-real-ip'] as const;
+
+export type ClientIpHeader = (typeof CLIENT_IP_HEADERS)[number];
+
 export interface GraphQLConfig {
   path?: string;
   maxDepth?: number;
   maxComplexity?: number;
+  /** Tokens one query document may have; parsing stops there. Defaults to 10 000. */
+  maxTokens?: number;
+  /** Bytes of one request body; larger ones get 413. Defaults to 100 000. */
+  maxBodyBytes?: number;
   introspection?: boolean;
   /** Only serve published content unless the request is authenticated for preview. */
   previewHeader?: string;
@@ -152,5 +173,6 @@ export interface ResolvedServerConfig {
   cors?: { origin: string[] | '*'; credentials?: boolean };
   rateLimit?: { window: number; max: number } | false;
   trustedProxies?: string[];
+  clientIpHeader: ClientIpHeader;
   csp: Required<Omit<CspConfig, 'reportUri'>> & Pick<CspConfig, 'reportUri'>;
 }

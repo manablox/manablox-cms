@@ -72,10 +72,12 @@ export async function bootWebhookServer(
           ...init,
           headers: {
             'content-type': 'application/json',
-            'x-forwarded-for': ip ?? '198.51.100.7',
             ...(headers as Record<string, string> | undefined),
           },
         }),
+        undefined,
+        // The caller's address as the TCP peer, as `@hono/node-server` exposes it.
+        { incoming: { socket: { remoteAddress: ip ?? '198.51.100.7' } } },
       ),
     close: async () => {
       await api.shutdown();

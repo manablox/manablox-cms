@@ -11,6 +11,7 @@ export type ErrorKind =
   | 'unauthorized'
   | 'bad_request'
   | 'too_large'
+  | 'unsupported_media_type'
   | 'rate_limited'
   | 'locked'
   | 'unavailable'
@@ -24,6 +25,7 @@ const HTTP_STATUS: Record<ErrorKind, number> = {
   unauthorized: 401,
   bad_request: 400,
   too_large: 413,
+  unsupported_media_type: 415,
   rate_limited: 429,
   locked: 423,
   unavailable: 503,
@@ -37,6 +39,7 @@ export type TransportCode =
   | 'FORBIDDEN'
   | 'UNAUTHORIZED'
   | 'PAYLOAD_TOO_LARGE'
+  | 'UNSUPPORTED_MEDIA_TYPE'
   | 'TOO_MANY_REQUESTS'
   | 'LOCKED'
   | 'SERVICE_UNAVAILABLE'
@@ -47,6 +50,7 @@ export const TRANSPORT_CODE: Record<ErrorKind, TransportCode> = {
   validation: 'BAD_REQUEST',
   bad_request: 'BAD_REQUEST',
   too_large: 'PAYLOAD_TOO_LARGE',
+  unsupported_media_type: 'UNSUPPORTED_MEDIA_TYPE',
   not_found: 'NOT_FOUND',
   conflict: 'CONFLICT',
   forbidden: 'FORBIDDEN',
@@ -135,6 +139,10 @@ export class ManabloxError extends Error {
       kind: 'too_large',
       details: [{ key, ...(params ? { params } : {}) }],
     });
+  }
+
+  static unsupportedMediaType(key: ErrorKey = 'request.unsupportedMediaType'): ManabloxError {
+    return new ManabloxError(key, { kind: 'unsupported_media_type', details: [{ key }] });
   }
 
   static rateLimited(

@@ -7,6 +7,7 @@ import {
   ManabloxError,
   type Permission,
   permissionsFor,
+  RESOLVED_IP_HEADER,
   type SpaceRole,
   typesCoveredBy,
 } from '@manablox/core';
@@ -65,8 +66,7 @@ export function auditActorFor(
 ): AuditActor {
   const detail: Record<string, unknown> = {};
   if (request) {
-    const forwarded = request.headers.get('x-forwarded-for');
-    const ip = forwarded?.split(',')[0]?.trim() || request.headers.get('x-real-ip');
+    const ip = request.headers.get(RESOLVED_IP_HEADER);
     if (ip) detail.ip = ip;
     const userAgent = request.headers.get('user-agent');
     if (userAgent) detail.userAgent = userAgent.slice(0, 300);
@@ -129,12 +129,23 @@ export function assertCan(
   });
 }
 
-/** Requires an instance-wide superadmin; a space-restricted key never is one. */
+/**
+ * An instance-wide superadmin: the role, and no API key restriction to spaces, environments
+ * or grants, as a restricted key must not reach what only the unrestricted role may do.
+ */
+export function isSuperadmin(principal: Principal | null): boolean {
+  return (
+    principal?.role === 'superadmin' &&
+    !principal.allowedSpaceIds &&
+    !principal.allowedEnvironmentIds &&
+    !principal.allowedGrants
+  );
+}
+
+/** Requires an instance-wide superadmin; see `isSuperadmin`. */
 export function assertSuperadmin(principal: Principal | null): asserts principal is Principal {
   if (!principal) throw ManabloxError.unauthorized();
-  if (principal.role !== 'superadmin' || principal.allowedSpaceIds) {
-    throw ManabloxError.forbidden('auth.superadminRequired');
-  }
+  if (!isSuperadmin(principal)) throw ManabloxError.forbidden('auth.superadminRequired');
 }
 
 /** Content types a principal may act on in a space, or `null` for all. */

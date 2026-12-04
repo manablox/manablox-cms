@@ -1,12 +1,12 @@
 import { expect, test as setup } from '@playwright/test';
-import { account, ownFrontend, signIn } from './support';
+import { createAccount, ownFrontend, signIn } from './support';
 
 /**
  * The install wizard on an empty instance: the account every test signs in as, and the
  * smoke test's empty space (the basic setup's `article` would collide with the one it
  * creates). A retry on an installed instance only checks the account.
  */
-setup('installs the instance', async ({ page }) => {
+setup('installs the instance', async ({ page }, info) => {
   await page.goto('/');
   await page.waitForURL(/\/(install|login)/);
   if (page.url().includes('/login')) {
@@ -14,10 +14,7 @@ setup('installs the instance', async ({ page }) => {
     return;
   }
 
-  await page.getByLabel('Name').fill(account.name);
-  await page.getByLabel('Email').fill(account.email);
-  await page.getByLabel('Password').fill(account.password);
-  await page.getByRole('button', { name: 'Create account' }).click();
+  await createAccount(page, info);
 
   await expect(page.getByRole('heading', { name: 'Add your first space' })).toBeVisible();
   await page.getByRole('button', { name: /Create a space/ }).click();

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { type AuditActor, ManabloxError } from '@manablox/core';
+import { type AuditActor, ManabloxError, RESOLVED_IP_HEADER } from '@manablox/core';
 import { type Manablox, systemActor } from '@manablox/core/node';
 import type { Repositories, UserRow } from '@manablox/db';
 import { authMail } from './mails.js';
@@ -190,11 +190,11 @@ export class PasswordResetService {
   }
 }
 
-/** Safe origin details of a request. */
+/** Safe origin details of a request; the IP is the one the server resolved. */
 export function requestDetail(headers: Headers | undefined): Record<string, unknown> {
   const detail: Record<string, unknown> = {};
   if (!headers) return detail;
-  const ip = headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? headers.get('x-real-ip');
+  const ip = headers.get(RESOLVED_IP_HEADER);
   if (ip) detail.ip = ip;
   const userAgent = headers.get('user-agent');
   if (userAgent) detail.userAgent = userAgent.slice(0, 300);

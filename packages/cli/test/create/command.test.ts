@@ -10,6 +10,26 @@ import { tempDirs } from '../helpers/temp-dir.js';
 const tempDir = tempDirs('manablox-create-');
 
 describe('manablox create: the command', () => {
+  it('SEC-P0-7 points the first account at the setup link with the token it wrote', async () => {
+    const cwd = tempDir();
+    const out = new PassThrough();
+    let printed = '';
+    out.on('data', (chunk) => {
+      printed += String(chunk);
+    });
+    const code = await create(
+      { preset: 'local', 'admin-port': '3010' },
+      { 'no-install': true, 'no-git': true, 'no-admin': true },
+      ['blog'],
+      { cwd, prompter: null, out, cliVersion: '0.4.0', plugins: await plugins() },
+    );
+    expect(code).toBe(0);
+    const env = readFileSync(join(cwd, 'blog', '.env'), 'utf8');
+    const setupToken = env.match(/^SETUP_TOKEN=([A-Za-z0-9_-]{43})$/m)?.[1];
+    expect(setupToken).toBeDefined();
+    expect(printed).toContain(`http://localhost:3010/install?token=${setupToken}`);
+  });
+
   it('writes the files, marks the scripts executable and reports the next steps', async () => {
     const cwd = tempDir();
     const out = new PassThrough();
@@ -48,6 +68,7 @@ describe('manablox create: the command', () => {
 
     const env = readFileSync(join(dir, '.env'), 'utf8');
     expect(env).toMatch(/^AUTH_SECRET=[A-Za-z0-9_-]{60,}$/m);
+    expect(env).toMatch(/^SETUP_TOKEN=[A-Za-z0-9_-]{43}$/m);
     expect(env).toMatch(
       /^DATABASE_URL=postgres:\/\/manablox_app:[A-Za-z0-9_-]{30,}@localhost:5432\/manablox$/m,
     );

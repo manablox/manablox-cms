@@ -10,6 +10,7 @@ import {
   depthLimitPlugin,
   disableIntrospectionPlugin,
   persistedOperationsPlugin,
+  tokenLimitPlugin,
 } from './limits.js';
 import { type BuildSchemaOptions, buildSchema } from './schema.js';
 
@@ -110,6 +111,7 @@ export function createGraphQLServer(
   const maskedErrors = options.maskedErrors ?? process.env.NODE_ENV === 'production';
 
   const plugins: Plugin[] = [
+    tokenLimitPlugin(config.maxTokens),
     depthLimitPlugin(maxDepth),
     complexityLimitPlugin(maxComplexity),
     manabloxErrorsPlugin({ mask: maskedErrors }),

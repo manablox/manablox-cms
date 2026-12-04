@@ -52,8 +52,13 @@ export const useSessionStore = defineStore('session', () => {
     return 'signedIn';
   }
 
-  async function signUp(email: string, password: string, name: string): Promise<void> {
-    await auth.signUp(email, password, name);
+  async function signUp(
+    email: string,
+    password: string,
+    name: string,
+    setupToken: string,
+  ): Promise<void> {
+    await auth.signUp(email, password, name, setupToken);
     await refresh();
   }
 

@@ -1,4 +1,5 @@
 import {
+  type ClientIpHeader,
   type ControlScope,
   DefaultControls,
   type ManabloxConfig,
@@ -44,10 +45,11 @@ async function build(config: Partial<ManabloxConfig> = {}, controls?: DefaultCon
   return { app: await createApp(runtime), runtime, calls };
 }
 
+/** The TCP peer a request comes from, as `@hono/node-server` exposes it. */
+const peer = (address: string) => ({ incoming: { socket: { remoteAddress: address } } });
+
 const get = (app: Hono, path: string, ip = '198.51.100.1', headers: Record<string, string> = {}) =>
-  app.request(
-    new Request(`http://api.test${path}`, { headers: { 'x-forwarded-for': ip, ...headers } }),
-  );
+  app.request(new Request(`http://api.test${path}`, { headers }), undefined, peer(ip));
 
 const publicConfig = {
   server: { mode: 'public' as const },
@@ -247,37 +249,111 @@ describe('graphql limits per space', () => {
 });
 
 describe('trusted proxies', () => {
-  const peer = (address: string) => ({ incoming: { socket: { remoteAddress: address } } });
-  const appWith = (trusted: string[] | null) => {
+  const appWith = (trusted: string[] | null, header?: ClientIpHeader) => {
     const app = new Hono();
-    const resolve = clientIpResolver(trusted ? allowedIpList(trusted) : null);
+    const resolve = clientIpResolver(trusted ? allowedIpList(trusted) : null, header);
     app.get('/', (c) => c.text(resolve(c)));
     return async (headers: Record<string, string>, from: string) =>
       (await app.request('/', { headers }, peer(from))).text();
   };
 
-  it('reads the headers of any peer while unset', async () => {
+  it('SEC-P0-4 believes no header while unset: the client is the peer', async () => {
     const ip = appWith(null);
-    expect(await ip({ 'x-forwarded-for': '203.0.113.5, 10.0.0.2' }, '10.0.0.1')).toBe(
-      '203.0.113.5',
-    );
-    expect(await ip({ 'cf-connecting-ip': '203.0.113.6' }, '10.0.0.1')).toBe('203.0.113.6');
+    expect(await ip({ 'x-forwarded-for': '203.0.113.5, 10.0.0.2' }, '10.0.0.1')).toBe('10.0.0.1');
+    expect(await ip({ 'cf-connecting-ip': '203.0.113.6' }, '10.0.0.1')).toBe('10.0.0.1');
+    expect(await ip({ 'x-real-ip': '203.0.113.7' }, '10.0.0.1')).toBe('10.0.0.1');
     expect(await ip({}, '10.0.0.1')).toBe('10.0.0.1');
   });
 
-  it('reads the headers only from a trusted peer, walking X-Forwarded-For from the right', async () => {
+  it('reads X-Forwarded-For only from a trusted peer, walking it from the right', async () => {
     const ip = appWith(['10.0.0.0/8']);
     // An untrusted peer's headers are ignored.
     expect(await ip({ 'x-forwarded-for': '203.0.113.5' }, '198.51.100.7')).toBe('198.51.100.7');
-    expect(await ip({ 'cf-connecting-ip': '203.0.113.6' }, '::ffff:198.51.100.7')).toBe(
-      '::ffff:198.51.100.7',
-    );
     // A spoofed first entry does not win over the hop the trusted proxy saw.
     expect(
       await ip({ 'x-forwarded-for': '1.2.3.4, 203.0.113.5, 10.0.0.3' }, '::ffff:10.0.0.1'),
     ).toBe('203.0.113.5');
-    expect(await ip({ 'cf-connecting-ip': '203.0.113.6' }, '10.0.0.1')).toBe('203.0.113.6');
-    expect(await ip({ 'x-real-ip': '203.0.113.8' }, '10.0.0.1')).toBe('203.0.113.8');
+    // Without the header, the proxy itself.
+    expect(await ip({}, '10.0.0.1')).toBe('10.0.0.1');
+  });
+
+  it('SEC-P0-4 reads CF-Connecting-IP and X-Real-IP only when configured', async () => {
+    const forwarded = appWith(['10.0.0.0/8']);
+    expect(await forwarded({ 'cf-connecting-ip': '203.0.113.6' }, '10.0.0.1')).toBe('10.0.0.1');
+    expect(await forwarded({ 'x-real-ip': '203.0.113.8' }, '10.0.0.1')).toBe('10.0.0.1');
+
+    const cloudflare = appWith(['10.0.0.0/8'], 'cf-connecting-ip');
+    expect(await cloudflare({ 'cf-connecting-ip': '203.0.113.6' }, '10.0.0.1')).toBe('203.0.113.6');
+    // Only from the trusted peer, and only an address.
+    expect(await cloudflare({ 'cf-connecting-ip': '203.0.113.6' }, '198.51.100.7')).toBe(
+      '198.51.100.7',
+    );
+    expect(await cloudflare({ 'cf-connecting-ip': 'nobody' }, '10.0.0.1')).toBe('10.0.0.1');
+    expect(
+      await cloudflare({ 'x-forwarded-for': '203.0.113.5', 'cf-connecting-ip': '' }, '10.0.0.1'),
+    ).toBe('10.0.0.1');
+
+    const realIp = appWith(['10.0.0.0/8'], 'x-real-ip');
+    expect(await realIp({ 'x-real-ip': '203.0.113.8' }, '10.0.0.1')).toBe('203.0.113.8');
+  });
+
+  it('SEC-P0-4 hands auth and audit only the IP it resolved', async () => {
+    const { app } = await build({ server: { trustedProxies: ['10.0.0.0/8'] } });
+    let seen: string | undefined;
+    app.get('/probe', (c) => {
+      seen = c.req.header('x-manablox-client-ip');
+      return c.text('ok');
+    });
+    const res = await app.request(
+      new Request('http://api.test/probe', {
+        headers: { 'x-manablox-client-ip': '1.2.3.4', 'x-forwarded-for': '203.0.113.5' },
+      }),
+      undefined,
+      peer('10.0.0.1'),
+    );
+    expect(res.status).toBe(200);
+    expect(seen).toBe('203.0.113.5');
+  });
+
+  it('SEC-P0-3 backs off a guessing client however it rotates forwarding headers', async () => {
+    const { app, runtime } = await build();
+    runtime.auth.handler = async () => Response.json({ message: 'invalid' }, { status: 401 });
+    const audited: { actor: { detail?: Record<string, unknown> } }[] = [];
+    Object.assign(runtime.repos, {
+      audit: { record: async (entry: (typeof audited)[number]) => audited.push(entry) },
+    });
+    const guess = (index: number) =>
+      app.request(
+        new Request('http://api.test/api/auth/sign-in/email', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-forwarded-for': `203.0.113.${index + 1}`,
+            'cf-connecting-ip': `198.51.100.${index + 1}`,
+            'x-real-ip': `192.0.2.${index + 1}`,
+          },
+          // Another account each time, so only the address bucket can catch it.
+          body: JSON.stringify({ email: `user${index}@example.com`, password: 'guess' }),
+        }),
+        undefined,
+        peer('198.51.100.200'),
+      );
+    // `auth.signIn` allows five failures per address before the backoff starts.
+    for (let index = 0; index < 6; index++) expect((await guess(index)).status).toBe(401);
+    expect((await guess(6)).status).toBe(429);
+    // Audited under the address it came from, not one it claimed.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(audited.length).toBeGreaterThan(0);
+    for (const entry of audited) expect(entry.actor.detail?.ip).toBe('198.51.100.200');
+  });
+
+  it('refuses an unknown CLIENT_IP_HEADER at start', async () => {
+    await expect(
+      build({ server: { clientIpHeader: 'true-client-ip' as ClientIpHeader } }),
+    ).rejects.toMatchObject({
+      key: 'config.invalid',
+      details: [{ key: 'config.server.clientIpHeaderInvalid' }],
+    });
   });
 
   it('believes no header with an empty list', async () => {

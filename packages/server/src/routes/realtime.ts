@@ -1,4 +1,4 @@
-import { can, type Principal } from '@manablox/auth';
+import { can, isSuperadmin, type Principal } from '@manablox/auth';
 import { ManabloxError, type NotificationEvent, type RealtimeEvent } from '@manablox/core';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
@@ -16,7 +16,7 @@ export interface RealtimeRouteOptions {
 /** Space events reach readers of the space; instance events reach superadmins and the affected user. */
 export function canHear(principal: Principal, event: RealtimeEvent): boolean {
   if (event.spaceId) return can(principal, event.spaceId, 'space:read');
-  if (principal.role === 'superadmin' && !principal.allowedSpaceIds) return true;
+  if (isSuperadmin(principal)) return true;
   return (
     (event.targetKind === 'user' || event.targetKind === 'member') &&
     event.targetId === principal.userId

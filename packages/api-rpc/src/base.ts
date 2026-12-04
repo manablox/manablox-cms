@@ -9,7 +9,7 @@ import {
   TRANSPORT_CODE,
   toTransportError,
 } from '@manablox/core';
-import { ORPCError, os } from '@orpc/server';
+import { type AnyRouter, isProcedure, ORPCError, os } from '@orpc/server';
 import type { RpcContext } from './context.js';
 
 /** What a suspended instance still answers: the admin's account read and the sign-in check. */
@@ -62,6 +62,19 @@ export const authedMiddleware = rpc.middleware(async ({ context, next, path }) =
 
 export const authed = base.use(authedMiddleware);
 
+/**
+ * Refuses API keys. What manages the account itself (profile, password, keys, push devices)
+ * needs a signed-in session, so a key can neither widen its own restrictions nor take over
+ * the account it belongs to.
+ */
+export const sessionOnlyMiddleware = rpc.middleware(async ({ context, next }) => {
+  if (context.principal?.viaApiKey) throw ManabloxError.forbidden('auth.sessionRequired');
+  return next();
+});
+
+/** An authenticated session; API keys are refused. */
+export const sessionOnly = authed.use(sessionOnlyMiddleware);
+
 /** The raw input fields `scoped()` reads; listings nest them in `filter`. */
 interface ScopedInput {
   spaceId?: string;
@@ -75,6 +88,9 @@ export function scopedSpaceId(input: unknown): string | null {
   return raw?.spaceId ?? raw?.filter?.spaceId ?? null;
 }
 
+/** The permissions of each `scopedMiddleware`, for `procedureGuards`. */
+const scopedPermissions = new WeakMap<object, readonly Permission[]>();
+
 /**
  * Requires a permission in the input's `spaceId` space. Middleware, so no procedure can forget
  * it. Resolves the input's `environment` (or the `x-manablox-environment` header; production
@@ -83,7 +99,7 @@ export function scopedSpaceId(input: unknown): string | null {
  * environments is refused.
  */
 export function scopedMiddleware(permission: Permission, also: readonly Permission[] = []) {
-  return rpc.middleware(async ({ context, next, path }, input: unknown) => {
+  const middleware = rpc.middleware(async ({ context, next, path }, input: unknown) => {
     // Runs before schema parsing.
     const raw = input as ScopedInput | undefined;
     const spaceId = scopedSpaceId(input);
@@ -116,6 +132,8 @@ export function scopedMiddleware(permission: Permission, also: readonly Permissi
     }
     return next({ context: { env: env as ResolvedScope } });
   });
+  scopedPermissions.set(middleware, [permission, ...also]);
+  return middleware;
 }
 
 export function scoped(permission: Permission) {
@@ -138,3 +156,33 @@ export const superadmin = authed.use(superadminMiddleware);
 
 /** A superadmin write; refused while the instance is read-only. */
 export const superadminWrite = superadmin.use(instanceWritableMiddleware);
+
+/**
+ * Who may call a procedure, by its strongest guard: `public`, `authed` (any principal, API keys
+ * too), `session` (no API keys), `scoped:<permission>[+<permission>]` or `superadmin`.
+ */
+export type ProcedureGuard = 'public' | 'authed' | 'session' | 'superadmin' | `scoped:${string}`;
+
+/** The guard of every procedure in `router`, by dotted path; see `ProcedureGuard`. */
+export function procedureGuards(router: AnyRouter): Record<string, ProcedureGuard> {
+  const out: Record<string, ProcedureGuard> = {};
+  const walk = (node: unknown, path: string[]): void => {
+    if (isProcedure(node)) {
+      out[path.join('.')] = guardOf(node['~orpc'].middlewares as readonly object[]);
+      return;
+    }
+    if (typeof node !== 'object' || node === null) return;
+    for (const [key, value] of Object.entries(node)) walk(value, [...path, key]);
+  };
+  walk(router, []);
+  return out;
+}
+
+function guardOf(middlewares: readonly object[]): ProcedureGuard {
+  const has = (middleware: object) => middlewares.includes(middleware);
+  if (has(superadminMiddleware)) return 'superadmin';
+  if (has(sessionOnlyMiddleware)) return 'session';
+  const scopes = middlewares.flatMap((middleware) => scopedPermissions.get(middleware) ?? []);
+  if (scopes.length > 0) return `scoped:${scopes.join('+')}`;
+  return has(authedMiddleware) ? 'authed' : 'public';
+}

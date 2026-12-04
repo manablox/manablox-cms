@@ -6,6 +6,7 @@ import {
   databaseConfigFromEnv,
   defineConfig,
   envNumber,
+  envOptional,
   envString,
   requireEnv,
   storageConfigFromEnv,
@@ -16,6 +17,7 @@ import { run } from '@manablox/server';
 import { helloExtraPlugin, helloPlugin } from '../e2e/runtime-plugins.js';
 
 const publicUrl = envString('PUBLIC_URL', 'http://localhost:3504');
+const setupToken = envOptional('SETUP_TOKEN');
 const plugins = [manabloxFields(), helloPlugin(), helloExtraPlugin()];
 const config = defineConfig({
   database: databaseConfigFromEnv(),
@@ -26,6 +28,7 @@ const config = defineConfig({
   },
   auth: {
     secret: requireEnv('AUTH_SECRET'),
+    ...(setupToken ? { setupToken } : {}),
     baseUrl: publicUrl,
     trustedOrigins: [publicUrl],
     emailAndPassword: true,

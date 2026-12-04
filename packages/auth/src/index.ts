@@ -1,4 +1,4 @@
-import type { AuthConfig } from '@manablox/core';
+import { type AuthConfig, type ErrorKey, RESOLVED_IP_HEADER } from '@manablox/core';
 import type { Manablox } from '@manablox/core/node';
 import { systemActor } from '@manablox/core/node';
 import type { DatabaseHandle, Repositories } from '@manablox/db';
@@ -24,6 +24,7 @@ export * from './password.js';
 export * from './password-reset.js';
 export * from './rbac.js';
 export { generateSamlKeys, type SamlKeyPair } from './saml-keys.js';
+export * from './setup-token.js';
 export * from './sso.js';
 export * from './two-factor.js';
 export * from './user.service.js';
@@ -33,8 +34,8 @@ export type ManabloxAuth = ReturnType<typeof createAuth>;
 export interface AuthCallbacks {
   /** Runs after better-auth creates a user row. */
   onUserCreated?: (userId: string) => Promise<void>;
-  /** Whether public sign-up may create an account; absent means always. */
-  allowSignUp?: () => Promise<boolean>;
+  /** Why a public sign-up with these headers may not create an account; `null` lets it. */
+  signUpRefusal?: (headers: Headers | undefined) => Promise<ErrorKey | null>;
   /** Runs after a sign-in. */
   onSessionCreated?: (session: {
     userId: string;
@@ -102,7 +103,12 @@ export function createAuth(
 
     databaseHooks: databaseHooks(callbacks),
 
-    advanced: { database: { generateId: () => crypto.randomUUID() } },
+    advanced: {
+      database: { generateId: () => crypto.randomUUID() },
+      // The server resolves the client IP (trusted proxies, `CLIENT_IP_HEADER`) and sets it
+      // here, replacing whatever the client sent; better-auth's limits and sessions use it.
+      ipAddress: { ipAddressHeaders: [RESOLVED_IP_HEADER] },
+    },
   });
   resets?.bind(auth);
   callbacks.emailVerification?.bind(auth);
@@ -171,8 +177,9 @@ function databaseHooks(callbacks: AuthCallbacks) {
         before: async (user, context) => {
           // `SsoService.resolveUser` admitted it; the provider vouches for the address.
           if (isSsoPath(context?.path)) return { data: { ...user, emailVerified: true } };
-          if (!callbacks.allowSignUp || (await callbacks.allowSignUp())) return { data: user };
-          throw new APIError('FORBIDDEN', { message: 'auth.signUp.closed' });
+          const refusal = await callbacks.signUpRefusal?.(context?.request?.headers);
+          if (!refusal) return { data: user };
+          throw new APIError('FORBIDDEN', { message: refusal });
         },
         after: async (user, context) => {
           await callbacks.onUserCreated?.(user.id);
@@ -296,17 +303,17 @@ export async function resolvePrincipal(
   };
 }
 
-/** Makes the sole account a `superadmin` owning every space. */
+/** Makes the sole account a `superadmin` owning every space; whether it did. */
 export async function promoteFirstUser(
   manablox: Manablox,
   repos: Repositories,
   userId: string,
-): Promise<void> {
+): Promise<boolean> {
   const count = await repos.users.count();
-  if (count !== 1) return;
+  if (count !== 1) return false;
 
   const user = await repos.users.findById(userId);
-  if (!user || user.role === 'superadmin') return;
+  if (!user || user.role === 'superadmin') return false;
 
   await repos.users.setRole(userId, 'superadmin');
   await ownEverySpace(manablox, repos, userId);
@@ -320,6 +327,7 @@ export async function promoteFirstUser(
   });
 
   manablox.logger.info({ email: user.email }, 'first account promoted to superadmin');
+  return true;
 }
 
 /**

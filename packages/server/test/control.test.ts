@@ -39,17 +39,23 @@ const call = (
     key?: string | null;
     headers?: Record<string, string>;
     target?: Hono;
+    /** The TCP peer, as `@hono/node-server` exposes it. */
+    from?: string;
   } = {},
 ) =>
-  (init.target ?? app).request(path, {
-    method: init.method ?? 'GET',
-    headers: {
-      ...(init.key === null ? {} : { authorization: `Bearer ${init.key ?? KEY}` }),
-      ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
-      ...init.headers,
+  (init.target ?? app).request(
+    path,
+    {
+      method: init.method ?? 'GET',
+      headers: {
+        ...(init.key === null ? {} : { authorization: `Bearer ${init.key ?? KEY}` }),
+        ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...init.headers,
+      },
+      ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
     },
-    ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-  });
+    init.from ? { incoming: { socket: { remoteAddress: init.from } } } : undefined,
+  );
 
 const json = async (response: Response) => (await response.json()) as Record<string, any>;
 
@@ -143,11 +149,7 @@ describe('auth', () => {
 
   it('checks the client IP against the allowlist', async () => {
     const at = (ip: string | null, key = KEY) =>
-      call('/control/v1/instance', {
-        target: ipApp,
-        key,
-        headers: ip ? { 'x-forwarded-for': ip } : {},
-      });
+      call('/control/v1/instance', { target: ipApp, key, ...(ip ? { from: ip } : {}) });
     expect((await at('203.0.113.9')).status).toBe(200);
     expect((await at('2001:db8::1')).status).toBe(200);
     const refused = await at('198.51.100.1');
@@ -155,6 +157,15 @@ describe('auth', () => {
     expect((await json(refused)).error.key).toBe('control.ipNotAllowed');
     expect((await at(null)).status).toBe(403);
     expect((await at('203.0.113.9', 'wrong')).status).toBe(401);
+    // SEC-P0-4: without trusted proxies a forwarding header cannot claim an allowed address.
+    for (const header of ['x-forwarded-for', 'cf-connecting-ip', 'x-real-ip']) {
+      const spoofed = await call('/control/v1/instance', {
+        target: ipApp,
+        from: '198.51.100.1',
+        headers: { [header]: '203.0.113.9' },
+      });
+      expect(spoofed.status, header).toBe(403);
+    }
   });
 });
 

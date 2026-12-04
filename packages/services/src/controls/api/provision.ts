@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { ManabloxError } from '@manablox/core';
-import { PROVISIONED_META_KEY } from '@manablox/db';
+import { FIRST_ACCOUNT_LOCK, PROVISIONED_META_KEY } from '@manablox/db';
 import { applySpaceStarter } from '../../space-starter.js';
 import type { ControlApiContext } from './context.js';
 import { parseGroupRef } from './input.js';
@@ -65,7 +65,7 @@ export async function createOwnerAccount(
   input: ControlOwnerInput,
 ): Promise<string> {
   const { users, spaces } = ctx;
-  return ctx.repos.locks.withLock('control:owner', () =>
+  return ctx.repos.locks.withLock(FIRST_ACCOUNT_LOCK, () =>
     ctx.repos.transaction(async (tx) => {
       if ((await tx.users.countByRole('superadmin')) > 0) {
         throw ManabloxError.conflict('control.owner.exists');

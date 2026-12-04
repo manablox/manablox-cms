@@ -9,6 +9,7 @@ import type { Hono } from 'hono';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { bootstrap, type ManagementRuntime, requireManagement } from '../src/bootstrap.js';
+import { freshPeer } from './helpers/peer.js';
 
 const KEY = 'invitations-key-0123456789abcdef';
 const ADMIN = 'http://admin.invite.test';
@@ -55,19 +56,21 @@ class Jar {
   }
 }
 
-let ipSeq = 0;
 const call = async (target: Hono, jar: Jar, path: string, body: unknown = {}) =>
   jar.keep(
-    await target.request(path, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        origin: ADMIN,
-        'x-forwarded-for': `192.0.2.${(++ipSeq % 250) + 1}`,
-        ...(jar.header ? { cookie: jar.header } : {}),
+    await target.request(
+      path,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          origin: ADMIN,
+          ...(jar.header ? { cookie: jar.header } : {}),
+        },
+        body: JSON.stringify(body),
       },
-      body: JSON.stringify(body),
-    }),
+      freshPeer('192.0.2'),
+    ),
   );
 
 const rest = (jar: Jar, path: string, body: unknown = {}, target: Hono = app) =>

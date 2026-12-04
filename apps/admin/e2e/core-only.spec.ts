@@ -1,5 +1,5 @@
-import { expect, type Page, test } from '@playwright/test';
-import { account } from './support';
+import { expect, type Page, type TestInfo, test } from '@playwright/test';
+import { account, createAccount } from './support';
 
 /** What the feature plugins put on screen: their menu entries, tabs, buttons and words. */
 const PLUGIN_WORDS = /workflow|webhook|\bAI\b|designed site|site design|describe (it|a )/i;
@@ -15,14 +15,11 @@ const PAGES = [
 ];
 
 /** Installs the instance with an empty space, or signs in on a retry. */
-async function enter(page: Page): Promise<void> {
+async function enter(page: Page, info: TestInfo): Promise<void> {
   await page.goto('/');
   await page.waitForURL(/\/(install|login)/);
   if (page.url().includes('/install')) {
-    await page.getByLabel('Name').fill(account.name);
-    await page.getByLabel('Email').fill(account.email);
-    await page.getByLabel('Password').fill(account.password);
-    await page.getByRole('button', { name: 'Create account' }).click();
+    await createAccount(page, info);
 
     await page.getByRole('button', { name: /Create a space/ }).click();
     await page.getByLabel('Name', { exact: true }).fill('Core Space');
@@ -43,12 +40,12 @@ async function enter(page: Page): Promise<void> {
  * `serve:core-only`): no plugin bundle loads, nothing of AI, workflows, webhooks or designed
  * sites shows, and no page logs an error.
  */
-test('the core alone shows no feature plugin and logs no error', async ({ page }) => {
+test('the core alone shows no feature plugin and logs no error', async ({ page }, info) => {
   const bundles: string[] = [];
   page.on('response', (response) => {
     if (/\/admin\/plugins\/[^/]+\//.test(response.url())) bundles.push(response.url());
   });
-  await enter(page);
+  await enter(page, info);
   // Signed in; the signed-out session check before answers 401 on purpose.
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));

@@ -1,5 +1,7 @@
 /** Mail transports: one per instance, a built-in driver or a custom `MailTransport`. */
 
+import { ManabloxError } from './errors.js';
+
 /** The `From` header when neither the config nor the transport's mailbox supplies one. */
 export const DEFAULT_MAIL_FROM = 'Manablox <no-reply@localhost>';
 
@@ -29,6 +31,47 @@ export interface SmtpMailTransportConfig {
   secure?: boolean;
   user?: string;
   password?: string;
+}
+
+/** An SMTP server as `smtpOptionsFromUrl` reads it from a URL. */
+export interface SmtpUrlOptions {
+  host: string;
+  port: number;
+  /** Implicit TLS (`smtps:`); otherwise STARTTLS. */
+  secure: boolean;
+  auth?: { user: string; pass: string };
+}
+
+/**
+ * Reads `smtp://user:pass@host:587` or `smtps://...` into plain options. Nothing else counts:
+ * no query and no fragment, since nodemailer reads a query as transport options (the sendmail
+ * transport among them). Throws `mail.invalidUrl`.
+ */
+export function smtpOptionsFromUrl(value: string): SmtpUrlOptions {
+  const invalid = (reason: string) => ManabloxError.badRequest('mail.invalidUrl', { reason });
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    throw invalid('unparseable');
+  }
+  if (url.protocol !== 'smtp:' && url.protocol !== 'smtps:') throw invalid('protocol');
+  // `URL` drops an empty `?` or `#`, so the raw text is checked too.
+  if (url.search || url.hash || /[?#]/.test(value)) throw invalid('options');
+  if (url.pathname !== '' && url.pathname !== '/') throw invalid('path');
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  if (!host) throw invalid('host');
+  const secure = url.protocol === 'smtps:';
+  const port = url.port ? Number(url.port) : secure ? 465 : 587;
+  let user: string;
+  let pass: string;
+  try {
+    user = decodeURIComponent(url.username);
+    pass = decodeURIComponent(url.password);
+  } catch {
+    throw invalid('credentials');
+  }
+  return { host, port, secure, ...(user ? { auth: { user, pass } } : {}) };
 }
 
 /** Mailpit's SMTP port. Development only. */

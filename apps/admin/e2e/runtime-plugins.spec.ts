@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { account } from './support';
+import { account, createAccount } from './support';
 
 /**
  * The prebuilt admin with the two fixture plugins (`fixtures/runtime-plugins`), on their own
  * instance: the bundles come from the server's manifest at runtime; their routes, menu
  * entries, slots and apis render.
  */
-test('loads runtime plugins: routes, menu entries, slots and apis', async ({ page }) => {
+test('loads runtime plugins: routes, menu entries, slots and apis', async ({ page }, info) => {
   const bundles: string[] = [];
   page.on('response', (response) => {
     if (/\/admin\/plugins\/hello(-extra)?\//.test(response.url())) bundles.push(response.url());
@@ -15,10 +15,7 @@ test('loads runtime plugins: routes, menu entries, slots and apis', async ({ pag
   await page.goto('/');
   await page.waitForURL(/\/(install|login)/);
   if (page.url().includes('/install')) {
-    await page.getByLabel('Name').fill(account.name);
-    await page.getByLabel('Email').fill(account.email);
-    await page.getByLabel('Password').fill(account.password);
-    await page.getByRole('button', { name: 'Create account' }).click();
+    await createAccount(page, info);
 
     await page.getByRole('button', { name: /Create a space/ }).click();
     await page.getByLabel('Name', { exact: true }).fill('Hello Space');

@@ -61,6 +61,11 @@ export function envServerMode(env: Env = process.env): ServerMode | undefined {
   return envOptional('SERVER_MODE', env) as ServerMode | undefined;
 }
 
+/** `CLIENT_IP_HEADER`, lower-cased; `undefined` when unset. */
+export function envClientIpHeader(env: Env = process.env): string | undefined {
+  return envOptional('CLIENT_IP_HEADER', env)?.trim().toLowerCase();
+}
+
 /** `TRUSTED_PROXIES`: addresses or CIDR ranges, `none` for none; `undefined` when unset. */
 export function envTrustedProxies(env: Env = process.env): string[] | undefined {
   const raw = envOptional('TRUSTED_PROXIES', env);

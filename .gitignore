@@ -30,3 +30,5 @@ playwright-report/
 # Local and generated files, ignored in every Manablox repository
 .npmrc
 .astro/
+
+notes/

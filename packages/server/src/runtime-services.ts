@@ -8,6 +8,7 @@ import {
   type ManabloxAuth,
   PasswordResetService,
   promoteFirstUser,
+  SetupToken,
   SsoService,
   TwoFactorService,
   UserService,
@@ -21,7 +22,7 @@ import {
   redisRateLimitStore,
   type TaggedCache,
 } from '@manablox/cache';
-import { type AuditActor, auditor } from '@manablox/core';
+import { type AuditActor, auditor, SETUP_TOKEN_HEADER } from '@manablox/core';
 import { configuredSafeFetch, type Manablox } from '@manablox/core/node';
 import type { DatabaseHandle, Repositories } from '@manablox/db';
 import { declaredImageSizes } from '@manablox/fields';
@@ -86,6 +87,8 @@ export interface RuntimeBase {
   /** A space's environments; production cached per process. */
   environments: EnvironmentService;
   users: UserService;
+  /** The token the first account signs up with. */
+  setupToken: SetupToken;
   /** Reset mails and one-time set-password links. */
   passwordResets: PasswordResetService;
   /** Email confirmation links. */
@@ -133,7 +136,14 @@ export interface ManagementServices {
 
 type AccountServices = Pick<
   RuntimeBase,
-  'auth' | 'apiKeys' | 'users' | 'passwordResets' | 'emailVerification' | 'twoFactor' | 'sso'
+  | 'auth'
+  | 'apiKeys'
+  | 'users'
+  | 'setupToken'
+  | 'passwordResets'
+  | 'emailVerification'
+  | 'twoFactor'
+  | 'sso'
 > & { authMails: AuthMailSender };
 
 /** Sign-in, users, API keys and the mails and policies around them. */
@@ -159,15 +169,26 @@ export function accountServices(
     provisioned: manablox.config.control.provisioned,
     controls: () => manablox.controls,
   });
+  const setupToken = new SetupToken(repos, manablox.config.auth.setupToken);
   const auth = createAuth(manablox.config.auth, handle, {
-    ...authHooks(manablox, repos, users),
+    ...authHooks(manablox, repos, users, setupToken),
     passwordResets,
     emailVerification,
     twoFactor,
     sso,
   });
   const apiKeys = new ApiKeyService(repos, manablox.logger, manablox);
-  return { auth, apiKeys, users, passwordResets, emailVerification, twoFactor, sso, authMails };
+  return {
+    auth,
+    apiKeys,
+    users,
+    setupToken,
+    passwordResets,
+    emailVerification,
+    twoFactor,
+    sso,
+    authMails,
+  };
 }
 
 /** Sign-up gate, first-user promotion and the sign-in audit entry. */
@@ -175,10 +196,13 @@ function authHooks(
   manablox: Manablox,
   repos: Repositories,
   users: UserService,
-): Pick<AuthCallbacks, 'onUserCreated' | 'allowSignUp' | 'onSessionCreated'> {
+  setupToken: SetupToken,
+): Pick<AuthCallbacks, 'onUserCreated' | 'signUpRefusal' | 'onSessionCreated'> {
   return {
     onUserCreated: async (userId) => {
-      if (!(await users.provisioned())) await promoteFirstUser(manablox, repos, userId);
+      const first =
+        !(await users.provisioned()) && (await promoteFirstUser(manablox, repos, userId));
+      if (first) await setupToken.discard();
       const user = await repos.users.findById(userId);
       if (user) {
         await manablox.controls.emit(
@@ -188,8 +212,13 @@ function authHooks(
         );
       }
     },
-    // Only the first account may sign up, and only while the control API does not provide them.
-    allowSignUp: async () => (await repos.users.count()) === 0 && !(await users.provisioned()),
+    // Only the first account may sign up, with the setup token, and only while the control API
+    // does not provide the accounts.
+    signUpRefusal: async (headers) => {
+      if (!(await users.setupNeeded())) return 'auth.signUp.closed';
+      const accepted = await setupToken.accepts(headers?.get(SETUP_TOKEN_HEADER));
+      return accepted ? null : 'auth.signUp.setupTokenRequired';
+    },
     onSessionCreated: async (session) => {
       const user = await repos.users.findById(session.userId);
       const actor: AuditActor = {
@@ -422,7 +451,7 @@ function controlEventDelivery(
     url: webhookUrl,
     secret: webhookSecret,
     fetch: configuredSafeFetch(manablox.config.net, {
-      allowHosts: [new URL(webhookUrl).host],
+      allowHosts: [...manablox.config.net.allowHosts, new URL(webhookUrl).host],
     }),
     queue: jobs.inline
       ? null

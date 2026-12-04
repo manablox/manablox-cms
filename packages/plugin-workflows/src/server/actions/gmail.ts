@@ -1,4 +1,6 @@
-import { isEmailAddress, ManabloxError, RunError } from '@manablox/core';
+import { isIP } from 'node:net';
+import { isEmailAddress, ManabloxError, RunError, smtpOptionsFromUrl } from '@manablox/core';
+import { allowedAddresses } from '@manablox/core/node';
 import { accessTokenFor } from '@manablox/services';
 import nodemailer from 'nodemailer';
 import {
@@ -113,7 +115,9 @@ export const mailSendAction = defineWorkflowAction<SendMailConfig>({
     const subject = ctx.render(ctx.config.subject);
     const body = ctx.render(ctx.config.body);
 
-    const transport = nodemailer.createTransport(credential.data.url);
+    const transport = nodemailer.createTransport(
+      await smtpTransportOptions(ctx, credential.data.url),
+    );
     try {
       const info = await transport.sendMail({
         from,
@@ -209,6 +213,28 @@ export const gmailSendAction = defineWorkflowAction<SendMailConfig>({
     };
   },
 });
+
+/**
+ * The stored URL as plain transport options, never the string: nodemailer reads a URL's query
+ * as options, the sendmail transport with any binary among them. The server is held to the
+ * same network rules as HTTP steps and reached at the address that was checked, with the
+ * certificate still checked against its name.
+ */
+async function smtpTransportOptions(
+  ctx: WorkflowActionContext<SendMailConfig>,
+  url: string,
+): Promise<Record<string, unknown>> {
+  const smtp = smtpOptionsFromUrl(url);
+  const addresses = await allowedAddresses(smtp.host, smtp.port, ctx.manablox.config.net);
+  const address = addresses?.[0];
+  return {
+    host: address ?? smtp.host,
+    port: smtp.port,
+    secure: smtp.secure,
+    ...(smtp.auth ? { auth: smtp.auth } : {}),
+    ...(address && !isIP(smtp.host) ? { servername: smtp.host } : {}),
+  };
+}
 
 /** Encodes a non-ASCII subject as RFC 2047 base64. */
 function encodeHeader(value: string): string {

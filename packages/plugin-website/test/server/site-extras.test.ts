@@ -188,13 +188,16 @@ describe('site badge', () => {
 
 describe('site password', () => {
   let spaceP: string;
-  const post = (body: string, headers: Record<string, string> = {}) =>
+  /** `ip` is the TCP peer, as `@hono/node-server` exposes it. */
+  const post = (body: string, headers: Record<string, string> = {}, ip?: string) =>
     siteApp.request(
       new Request('http://p.test/_manablox/password', {
         method: 'POST',
         body,
         headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers },
       }),
+      undefined,
+      ip ? { incoming: { socket: { remoteAddress: ip } } } : undefined,
     );
   const cookieOf = (response: Response) =>
     (response.headers.get('set-cookie') ?? '').split(';')[0] as string;
@@ -335,10 +338,10 @@ describe('site password', () => {
       values: { 'rateLimits.plugins.website.password': { max: 2, windowSeconds: 60 } },
     });
     try {
-      const from = { 'x-forwarded-for': '203.0.113.9' };
-      expect((await post('password=a', from)).status).toBe(401);
-      expect((await post('password=b', from)).status).toBe(401);
-      const refused = await post('password=new+secret', from);
+      const from = '203.0.113.9';
+      expect((await post('password=a', {}, from)).status).toBe(401);
+      expect((await post('password=b', {}, from)).status).toBe(401);
+      const refused = await post('password=new+secret', {}, from);
       expect(refused.status).toBe(429);
       expect(refused.headers.get('retry-after')).toMatch(/^\d+$/);
       expect(refused.headers.get('set-cookie')).toBeNull();

@@ -6,6 +6,9 @@ import { authGuard, backoffFor } from '../src/middleware/auth-guard.js';
 
 /** Auth guard tests, with injected time. */
 
+/** The TCP peer a request comes from, as `@hono/node-server` exposes it. */
+const peer = (address: string) => ({ incoming: { socket: { remoteAddress: address } } });
+
 interface Entry {
   action: AuditAction;
   label: string;
@@ -36,13 +39,11 @@ function build(options: { attempts?: number; outcome?: () => number } = {}) {
     app.request(
       new Request(`http://test${path}`, {
         method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-forwarded-for': '203.0.113.7',
-          ...headers,
-        },
+        headers: { 'content-type': 'application/json', ...headers },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       }),
+      undefined,
+      peer('203.0.113.7'),
     );
 
   return { app, call, audited, advance: (ms: number) => (clock += ms) };
@@ -98,9 +99,11 @@ describe('auth guard', () => {
       app.request(
         new Request('http://test/api/auth/sign-in/email', {
           method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-forwarded-for': ip },
+          headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ email: 'victim@example.com' }),
         }),
+        undefined,
+        peer(ip),
       );
 
     // Two different addresses, each within its own address allowance...
@@ -171,14 +174,64 @@ describe('auth guard', () => {
       app.request(
         new Request('http://test/api/auth/sign-in/email', {
           method: 'POST',
-          headers: { 'x-real-ip': '192.0.2.9' },
+          headers: { 'content-type': 'application/json' },
           body: 'not json',
         }),
+        undefined,
+        peer('192.0.2.9'),
       );
 
     expect((await attempt()).status).toBe(401);
     expect((await attempt()).status).toBe(401);
     expect((await attempt()).status).toBe(429);
+  });
+
+  it('SEC-P0-3 refuses a form body, which would name no account, before it is tried', async () => {
+    const { app, audited } = build({ attempts: 1, outcome: () => 200 });
+    const form = (path: string, contentType: string | null) =>
+      app.request(
+        new Request(`http://test${path}`, {
+          method: 'POST',
+          headers: contentType ? { 'content-type': contentType } : {},
+          body: 'email=victim%40example.com&password=guess',
+        }),
+        undefined,
+        peer('192.0.2.10'),
+      );
+    for (const contentType of [
+      'application/x-www-form-urlencoded',
+      'multipart/form-data; boundary=x',
+      'text/plain',
+      'application/jsonp',
+      null,
+    ]) {
+      for (const path of ['/api/auth/sign-in/email', '/api/auth/sign-up/email']) {
+        const response = await form(path, contentType);
+        expect(response.status, `${path} ${contentType}`).toBe(415);
+        expect(await response.json()).toMatchObject({
+          error: { key: 'request.unsupportedMediaType', kind: 'unsupported_media_type' },
+        });
+      }
+    }
+    expect(audited).toEqual([]);
+    // JSON with parameters is JSON.
+    expect(
+      (await form('/api/auth/sign-in/email', 'Application/JSON; charset=utf-8')).status,
+    ).not.toBe(415);
+  });
+
+  it('SEC-P0-3 lets the SAML callback post its form', async () => {
+    const { app } = build({ attempts: 1, outcome: () => 302 });
+    const response = await app.request(
+      new Request('http://test/api/auth/sso/saml2/callback/acme', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: 'SAMLResponse=PHNhbWw%2B',
+      }),
+      undefined,
+      peer('192.0.2.11'),
+    );
+    expect(response.status).toBe(302);
   });
 
   it('shares failures through the store, so replicas back off together', async () => {
@@ -191,9 +244,11 @@ describe('auth guard', () => {
         app.request(
           new Request('http://test/api/auth/sign-in/email', {
             method: 'POST',
-            headers: { 'content-type': 'application/json', 'x-forwarded-for': ip },
+            headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ email: 'shared@example.com' }),
           }),
+          undefined,
+          peer(ip),
         );
     };
     const a = replica();
@@ -212,9 +267,11 @@ describe('auth guard', () => {
       app.request(
         new Request('http://test/api/auth/sign-in/email', {
           method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-forwarded-for': '192.0.2.44' },
+          headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ email: 'rule@example.com' }),
         }),
+        undefined,
+        peer('192.0.2.44'),
       );
     await attempt();
     await attempt();
@@ -223,23 +280,35 @@ describe('auth guard', () => {
     expect((await attempt()).status).toBe(401);
   });
 
-  it('lets attempts through when the store fails', async () => {
+  it('SEC-P0-3 refuses attempts with 503 while the store fails, rather than letting them through', async () => {
     const failing = memoryRateLimitStore();
     failing.blocked = () => {
       throw new Error('redis down');
     };
     const errors: unknown[] = [];
+    let reached = 0;
     const app = new Hono();
     app.use(
       '/api/auth/*',
       authGuard({ store: failing, attempts: 0, onError: (error) => errors.push(error) }),
     );
-    app.all('/api/auth/*', (c) => c.json({ ok: false }, 401));
+    app.all('/api/auth/*', (c) => {
+      reached++;
+      return c.json({ ok: false }, 401);
+    });
     const response = await app.request(
-      new Request('http://test/api/auth/sign-in/email', { method: 'POST' }),
+      new Request('http://test/api/auth/sign-in/email', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'a@example.com', password: 'x' }),
+      }),
     );
-    expect(response.status).toBe(401);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: { key: 'auth.guardUnavailable' } });
+    expect(reached).toBe(0);
     expect(errors).toHaveLength(1);
+    // Routes without credentials stay up.
+    expect((await app.request(new Request('http://test/api/auth/get-session'))).status).toBe(401);
   });
 
   it('leaves the request body readable by the handler behind it', async () => {

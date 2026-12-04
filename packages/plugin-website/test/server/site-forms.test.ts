@@ -136,11 +136,13 @@ const post = (
       body: body.toString(),
       headers: {
         'content-type': 'application/x-www-form-urlencoded',
-        'x-forwarded-for': options.ip ?? freshIp(),
         ...(options.json === false ? {} : { accept: 'application/json' }),
         ...options.headers,
       },
     }),
+    undefined,
+    // The visitor's address as the TCP peer, as `@hono/node-server` exposes it.
+    { incoming: { socket: { remoteAddress: options.ip ?? freshIp() } } },
   );
 };
 

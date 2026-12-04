@@ -5,13 +5,12 @@ import {
   payloadOf,
   schemas,
 } from '@manablox/api-rpc/plugin';
-import { ENVIRONMENT_HEADER } from '@manablox/core';
 import { z } from 'zod';
 import { workflowBodyShape, workflowFileSchema } from '../schema.js';
 import { WORKFLOW_ACTIVE_RUN_STATUSES } from '../sdk.js';
 import type { WorkflowsServices } from './services/index.js';
 
-const { machineName, pagination, spaceItem, spaceScoped, uuid } = schemas;
+const { pagination, spaceItem, spaceScoped, uuid } = schemas;
 
 const versionNote = z.string().max(500).nullable().optional();
 
@@ -36,26 +35,11 @@ const abortActor = (principal: {
 const service = (context: PluginRpcContext<WorkflowsServices>) => context.plugin.services.workflows;
 
 /** Workflows, at `plugins.workflows`. The rules are in `WorkflowService`. */
-export const workflowRpc = ({ authed, scoped }: PluginRpcKit<WorkflowsServices>) => ({
-  /** Events, actions with their forms, operators and credentials (empty without a space). */
-  catalog: authed
-    .input(
-      z.object({
-        spaceId: uuid.nullable().default(null),
-        environment: machineName.optional(),
-      }),
-    )
-    .handler(async ({ input, context }) =>
-      service(context).catalog(
-        input.spaceId
-          ? await context.environments.forRequest(
-              input.spaceId,
-              input.environment ?? context.headers.get(ENVIRONMENT_HEADER),
-              context.principal,
-            )
-          : null,
-      ),
-    ),
+export const workflowRpc = ({ scoped }: PluginRpcKit<WorkflowsServices>) => ({
+  /** Events, actions with their forms, operators, and the space's credentials and workflows. */
+  catalog: scoped('workflows:read')
+    .input(spaceScoped)
+    .handler(async ({ context }) => service(context).catalog(context.env)),
 
   /** A page of the space's workflows by name. */
   list: scoped('workflows:read')

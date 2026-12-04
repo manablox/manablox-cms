@@ -8,6 +8,7 @@ import type { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { bootstrap, type Runtime } from '../src/bootstrap.js';
+import { freshPeer } from './helpers/peer.js';
 
 const ADMIN = 'http://admin.test';
 const PASSWORD = 'old-password-123';
@@ -38,17 +39,16 @@ const config = (mail: boolean): ManabloxConfig => ({
   mail: mail ? { transport } : {},
 });
 
-let ipSeq = 0;
 const call = (target: Hono, path: string, body?: unknown) =>
-  target.request(`/api/auth/${path}`, {
-    method: body === undefined ? 'GET' : 'POST',
-    headers: {
-      'content-type': 'application/json',
-      origin: ADMIN,
-      'x-forwarded-for': `198.51.100.${++ipSeq}`,
+  target.request(
+    `/api/auth/${path}`,
+    {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { 'content-type': 'application/json', origin: ADMIN },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+    freshPeer(),
+  );
 
 beforeAll(async () => {
   db = await createTestDatabase('server_password_reset');

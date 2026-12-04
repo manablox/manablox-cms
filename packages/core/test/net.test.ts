@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ManabloxError } from '../src/errors.js';
-import { createSafeFetch, isPrivateAddress } from '../src/net.node.js';
+import { allowedAddresses, createSafeFetch, isPrivateAddress } from '../src/net.node.js';
 
 /** Requests to user-configured URLs are untrusted: metadata service, inward-resolving names, endless bodies. */
 
@@ -71,6 +71,117 @@ describe('isPrivateAddress', () => {
     ]) {
       expect(isPrivateAddress(address), address).toBe(false);
     }
+  });
+});
+
+describe('SEC-P1-6 isPrivateAddress for IPv6 forms', () => {
+  it('sees the IPv4 address an IPv6 one carries, in every notation', () => {
+    for (const address of [
+      // `new URL('http://[::ffff:169.254.169.254]/').hostname` is written in hex groups.
+      '::ffff:a9fe:a9fe',
+      '::ffff:7f00:1',
+      '::ffff:169.254.169.254',
+      '::ffff:0:7f00:1', // IPv4-translated
+      '::7f00:1', // IPv4-compatible
+      '::10.0.0.1',
+      '64:ff9b::7f00:1', // NAT64
+      '64:ff9b::a9fe:a9fe',
+      '64:ff9b::192.168.0.1',
+      '2002:7f00:1::', // 6to4
+      '2002:a9fe:a9fe::1',
+      '0:0:0:0:0:ffff:7f00:1',
+    ]) {
+      expect(isPrivateAddress(address), address).toBe(true);
+    }
+  });
+
+  it('knows the IPv6 ranges an outbound call must not reach', () => {
+    for (const address of [
+      '::',
+      '0::0',
+      '::1',
+      '0:0:0:0:0:0:0:1',
+      'fc00::1',
+      'fdff:ffff::1',
+      'fe80::1',
+      'febf::1',
+      'fec0::1', // site-local
+      'ff02::1', // multicast
+      '100::1', // discard
+      '2001:db8::1', // documentation
+      '2001::1', // Teredo
+      '2001:0:4136:e378:8000:63bf:3fff:fdd2',
+      '64:ff9b:1::1', // local-use NAT64
+      'fe80::1%eth0',
+      'FE80::1',
+    ]) {
+      expect(isPrivateAddress(address), address).toBe(true);
+    }
+  });
+
+  it('leaves public IPv6 alone, NAT64 and 6to4 of a public address included', () => {
+    for (const address of [
+      '2606:4700:4700::1111',
+      '2a00:1450:4001:80b::200e',
+      '64:ff9b::808:808', // NAT64 of 8.8.8.8, how IPv6-only hosts reach IPv4
+      '64:ff9b::8.8.8.8',
+      '2002:808:808::1',
+      '::ffff:8.8.8.8',
+      '::ffff:808:808',
+      '2001:db9::1', // just past the documentation /32
+    ]) {
+      expect(isPrivateAddress(address), address).toBe(false);
+    }
+  });
+
+  it('refuses a mapped metadata address in a URL', async () => {
+    const fetch = guarded(ok);
+    for (const url of [
+      'http://[::ffff:169.254.169.254]/latest/meta-data/',
+      'http://[::ffff:a9fe:a9fe]/',
+      'http://[64:ff9b::a9fe:a9fe]/',
+      'http://[2002:a9fe:a9fe::]/',
+      'http://[::127.0.0.1]/',
+    ]) {
+      await expect(fetch(url), url).rejects.toMatchObject({ key: 'net.blocked' });
+    }
+  });
+});
+
+describe('allowedAddresses', () => {
+  const policy = (extra: Partial<Parameters<typeof allowedAddresses>[2]> = {}) => ({
+    allowPrivateNetwork: false,
+    resolve: async (host: string) =>
+      ({ 'mail.test': ['93.184.216.34'], 'inward.test': ['10.0.0.7'] })[host] ?? [],
+    ...extra,
+  });
+
+  it('answers the checked addresses, so a caller connects to them rather than the name', async () => {
+    expect(await allowedAddresses('mail.test', 587, policy())).toEqual(['93.184.216.34']);
+    expect(await allowedAddresses('[2606:4700:4700::1111]', 465, policy())).toEqual([
+      '2606:4700:4700::1111',
+    ]);
+  });
+
+  it('refuses private targets, named or literal', async () => {
+    await expect(allowedAddresses('inward.test', 25, policy())).rejects.toMatchObject({
+      key: 'net.blocked',
+    });
+    await expect(allowedAddresses('[::ffff:7f00:1]', 25, policy())).rejects.toMatchObject({
+      key: 'net.blocked',
+    });
+  });
+
+  it('answers null for a host the policy lets through, by host or host:port', async () => {
+    expect(await allowedAddresses('inward.test', 25, policy({ allowPrivateNetwork: true }))).toBe(
+      null,
+    );
+    expect(
+      await allowedAddresses('inward.test', 587, policy({ allowHosts: ['inward.test:587'] })),
+    ).toBe(null);
+    await expect(
+      allowedAddresses('inward.test', 25, policy({ allowHosts: ['inward.test:587'] })),
+    ).rejects.toMatchObject({ key: 'net.blocked' });
   });
 });
 

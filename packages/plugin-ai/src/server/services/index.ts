@@ -47,7 +47,7 @@ export function aiServices(options: AiOptions) {
       // The egress guard with the asset size limit; only allowed hosts bypass the private-network check.
       fetch: configuredSafeFetch(manablox.config.net, {
         maxResponseBytes: manablox.config.storage.maxFileSize ?? 256 * 1024 * 1024,
-        allowHosts: options.allowedHosts ?? [],
+        allowHosts: [...manablox.config.net.allowHosts, ...(options.allowedHosts ?? [])],
       }),
       designRetries: options.designRetries ?? 2,
     });

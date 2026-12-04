@@ -99,11 +99,11 @@ describe('plugin routes', () => {
     });
     const body = '{"b": 1,  "a": [2]}';
     const post = () =>
-      app.request(`/plugins/lifecycle/in/${space.id}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.9' },
-        body,
-      });
+      app.request(
+        `/plugins/lifecycle/in/${space.id}`,
+        { method: 'POST', headers: { 'content-type': 'application/json' }, body },
+        { incoming: { socket: { remoteAddress: '203.0.113.9' } } },
+      );
 
     const first = await post();
     expect(first.status).toBe(200);

@@ -4337,7 +4337,7 @@ export declare const useSessionStore: import("pinia").SetupStoreDefinition<"sess
     roleIn: (spaceId: string | null) => string | null;
     signIn: (email: string, password: string) => Promise<"signedIn" | "twoFactor">;
     signOut: () => Promise<void>;
-    signUp: (email: string, password: string, name: string) => Promise<void>;
+    signUp: (email: string, password: string, name: string, setupToken: string) => Promise<void>;
 }>;
 ```
 

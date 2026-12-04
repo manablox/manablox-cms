@@ -21,6 +21,8 @@ import { hostFromDomain, originFromDomain } from './options.js';
 
 export interface Secrets {
   authSecret: string;
+  /** What the first account signs up with, on the admin's `/install?token=` link. */
+  setupToken: string;
   postgresPassword: string;
   /** The Postgres role that owns the schema and runs the migrations. */
   databaseOwnerPassword: string;
@@ -343,6 +345,7 @@ function instanceTokens(
     __TYPES_NODE_VERSION__: VERSIONS['@types/node'],
     __TYPESCRIPT_VERSION__: VERSIONS.typescript,
     __AUTH_SECRET__: secrets.authSecret,
+    __SETUP_TOKEN__: secrets.setupToken,
     __POSTGRES_PASSWORD__: secrets.postgresPassword,
     __DATABASE_OWNER_PASSWORD__: secrets.databaseOwnerPassword,
     __DATABASE_APP_PASSWORD__: secrets.databaseAppPassword,
@@ -352,6 +355,7 @@ function instanceTokens(
 
 const blankSecrets: Tokens = {
   __AUTH_SECRET__: '',
+  __SETUP_TOKEN__: '',
   __POSTGRES_PASSWORD__: '',
   __DATABASE_OWNER_PASSWORD__: '',
   __DATABASE_APP_PASSWORD__: '',

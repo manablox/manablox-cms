@@ -29,6 +29,7 @@ const ERROR_KINDS: ReadonlySet<ErrorKind> = new Set([
   'unauthorized',
   'bad_request',
   'too_large',
+  'unsupported_media_type',
   'rate_limited',
   'locked',
   'unavailable',

@@ -9,6 +9,7 @@ import type { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { bootstrap, type ManagementRuntime, requireManagement } from '../src/bootstrap.js';
+import { freshPeer } from './helpers/peer.js';
 
 const KEY = 'control-users-key-0123456789';
 const ADMIN = 'http://admin.test';
@@ -62,17 +63,21 @@ const control = (
     ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
   });
 
-let ipSeq = 0;
-const authCall = (target: Hono, path: string, body: unknown) =>
-  target.request(`/api/auth/${path}`, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      origin: ADMIN,
-      'x-forwarded-for': `198.51.100.${++ipSeq}`,
+const authCall = (
+  target: Hono,
+  path: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+) =>
+  target.request(
+    `/api/auth/${path}`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ADMIN, ...headers },
+      body: JSON.stringify(body),
     },
-    body: JSON.stringify(body),
-  });
+    freshPeer(),
+  );
 
 const json = async (response: Response) => (await response.json()) as Record<string, any>;
 const tokenOf = (url: string) => new URL(url).searchParams.get('token');
@@ -310,12 +315,18 @@ describe('sign-up', () => {
   it('lets the first account sign up and promotes it when self-hosted', async () => {
     const fresh = await createTestDatabase('server_control_selfhosted');
     try {
-      const own = await start(fresh.url, { ...plain, control: {} });
-      const response = await authCall(await createApp(own), 'sign-up/email', {
-        email: 'first@example.test',
-        password: 'first-password-123',
-        name: 'First',
+      const setupToken = 'control-users-setup-token-0123456789';
+      const own = await start(fresh.url, {
+        ...plain,
+        auth: { secret: 'control-users-secret', trustedOrigins: [ADMIN], setupToken },
+        control: {},
       });
+      const response = await authCall(
+        await createApp(own),
+        'sign-up/email',
+        { email: 'first@example.test', password: 'first-password-123', name: 'First' },
+        { 'x-manablox-setup-token': setupToken },
+      );
       expect(response.status).toBe(200);
       const [first] = await own.repos.users.listByRole('superadmin');
       expect(first?.email).toBe('first@example.test');

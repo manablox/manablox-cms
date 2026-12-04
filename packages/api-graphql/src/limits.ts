@@ -6,6 +6,7 @@ import {
   type FragmentDefinitionNode,
   GraphQLError,
   Kind,
+  parse,
   type SelectionSetNode,
   type ValidationContext,
 } from 'graphql';
@@ -46,6 +47,15 @@ function named<T extends (context: ValidationContext) => object>(name: string, r
   return rule;
 }
 
+/** Stops parsing a document after `maxTokens` tokens, before any rule walks it. */
+export function tokenLimitPlugin(maxTokens: number): Plugin {
+  return {
+    onParse({ setParseFn }) {
+      setParseFn((source, options) => parse(source, { ...options, maxTokens }));
+    },
+  };
+}
+
 /** Rejects queries deeper than `maxDepth`, following fragment spreads. */
 export function depthLimitPlugin(limit: ContextLimit): Plugin {
   return {
@@ -61,9 +71,14 @@ export function depthLimitPlugin(limit: ContextLimit): Plugin {
               }
             }
 
+            const walk: Walk = { fragments, visits: 0, depths: new Map(), costs: new Map() };
             for (const definition of document.definitions) {
               if (definition.kind !== Kind.OPERATION_DEFINITION) continue;
-              const depth = measure(definition, fragments, new Set(), 0);
+              const depth = measure(definition, walk, new Set(), 0);
+              if (walk.visits > MAX_VISITS) {
+                context.reportError(tooLarge(definition));
+                return;
+              }
               if (depth > maxDepth) {
                 context.reportError(
                   refusal(`Query exceeds the maximum depth of ${maxDepth}`, definition, {
@@ -82,21 +97,45 @@ export function depthLimitPlugin(limit: ContextLimit): Plugin {
   };
 }
 
-function measure(
-  node: ASTNode,
-  fragments: Map<string, FragmentDefinitionNode>,
-  visiting: Set<string>,
-  depth: number,
-): number {
-  if (depth > 100) return depth;
+/**
+ * Selections one document may make the limit rules visit. Each fragment is walked once and
+ * remembered, so only a document of that size gets here; the cap still bounds the walk.
+ */
+const MAX_VISITS = 10_000;
+
+/** Shared by the walks over one document. */
+interface Walk {
+  fragments: Map<string, FragmentDefinitionNode>;
+  visits: number;
+  /** Depth of a fragment's own selections, counted from where it is spread. */
+  depths: Map<string, number>;
+  /** Cost of a fragment's selections, by name and whether it is spread inside a connection. */
+  costs: Map<string, number>;
+}
+
+function tooLarge(node: ASTNode): GraphQLError {
+  return refusal('Query has too many selections to check', node, {
+    code: 'QUERY_TOO_LARGE',
+    key: 'graphql.query.tooLarge',
+    params: { maxSelections: MAX_VISITS },
+  });
+}
+
+function measure(node: ASTNode, walk: Walk, visiting: Set<string>, depth: number): number {
+  if (depth > 100 || ++walk.visits > MAX_VISITS) return depth;
 
   if (node.kind === Kind.FRAGMENT_SPREAD) {
     const name = node.name.value;
     // A cyclic fragment always trips the limit.
     if (visiting.has(name)) return Number.POSITIVE_INFINITY;
-    const fragment = fragments.get(name);
+    const fragment = walk.fragments.get(name);
     if (!fragment) return depth;
-    return measure(fragment.selectionSet, fragments, new Set([...visiting, name]), depth);
+    let own = walk.depths.get(name);
+    if (own === undefined) {
+      own = measure(fragment.selectionSet, walk, new Set([...visiting, name]), 0);
+      walk.depths.set(name, own);
+    }
+    return depth + own;
   }
 
   const selections =
@@ -111,7 +150,7 @@ function measure(
   const nextDepth = node.kind === Kind.FIELD ? depth + 1 : depth;
   let max = nextDepth;
   for (const selection of selections) {
-    max = Math.max(max, measure(selection, fragments, visiting, nextDepth));
+    max = Math.max(max, measure(selection, walk, visiting, nextDepth));
   }
   return max;
 }
@@ -134,9 +173,14 @@ export function complexityLimitPlugin(limit: ContextLimit, defaultListSize = 25)
               }
             }
 
+            const walk: Walk = { fragments, visits: 0, depths: new Map(), costs: new Map() };
             for (const definition of document.definitions) {
               if (definition.kind !== Kind.OPERATION_DEFINITION) continue;
-              const cost = estimate(definition.selectionSet, fragments, new Set(), defaultListSize);
+              const cost = estimate(definition.selectionSet, walk, new Set(), defaultListSize);
+              if (walk.visits > MAX_VISITS) {
+                context.reportError(tooLarge(definition));
+                return;
+              }
               if (cost > maxComplexity) {
                 context.reportError(
                   refusal(
@@ -161,7 +205,7 @@ export function complexityLimitPlugin(limit: ContextLimit, defaultListSize = 25)
 
 function estimate(
   selectionSet: SelectionSetNode,
-  fragments: Map<string, FragmentDefinitionNode>,
+  walk: Walk,
   visiting: Set<string>,
   defaultListSize: number,
   /** Inside a connection, whose `limit` already sized `items`. */
@@ -170,24 +214,32 @@ function estimate(
   let total = 0;
 
   for (const selection of selectionSet.selections) {
+    if (++walk.visits > MAX_VISITS) return total;
+
     if (selection.kind === Kind.FRAGMENT_SPREAD) {
       const name = selection.name.value;
       // A cyclic fragment is unbounded, so fragments cannot bypass either limit.
       if (visiting.has(name)) return Number.POSITIVE_INFINITY;
-      const fragment = fragments.get(name);
+      const fragment = walk.fragments.get(name);
       if (!fragment) continue;
-      total += estimate(
-        fragment.selectionSet,
-        fragments,
-        new Set([...visiting, name]),
-        defaultListSize,
-        paged,
-      );
+      const key = `${name}:${paged}`;
+      let cost = walk.costs.get(key);
+      if (cost === undefined) {
+        cost = estimate(
+          fragment.selectionSet,
+          walk,
+          new Set([...visiting, name]),
+          defaultListSize,
+          paged,
+        );
+        walk.costs.set(key, cost);
+      }
+      total += cost;
       continue;
     }
 
     if (selection.kind === Kind.INLINE_FRAGMENT) {
-      total += estimate(selection.selectionSet, fragments, visiting, defaultListSize, paged);
+      total += estimate(selection.selectionSet, walk, visiting, defaultListSize, paged);
       continue;
     }
 
@@ -197,7 +249,7 @@ function estimate(
     const name = selection.name.value;
     const child = estimate(
       selection.selectionSet,
-      fragments,
+      walk,
       visiting,
       defaultListSize,
       CONNECTIONS.has(name),
