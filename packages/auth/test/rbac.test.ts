@@ -3,6 +3,7 @@ import {
   actorRoles,
   allowedTypeIds,
   assertCan,
+  assertMayGrant,
   can,
   type Principal,
   permissionsFor,
@@ -124,5 +125,92 @@ describe('rbac', () => {
       expect(allowedTypeIds(root, SPACE, 'content:read')).toBeNull();
       expect(allowedTypeIds(root, SPACE, 'content:write')).toEqual([]);
     });
+  });
+});
+
+describe('SEC-P1-4 handing out roles', () => {
+  const builtIn = (role: string) => ({ role, grants: permissionsFor(role) });
+  const refusal = (fn: () => void) => {
+    try {
+      fn();
+    } catch (error) {
+      return (error as { key?: string }).key;
+    }
+    return null;
+  };
+  const admin = principal({ spaces: { [SPACE]: 'admin' } });
+  const owner = principal({ spaces: { [SPACE]: 'owner' } });
+
+  it('lets only an owner give, change or take the owner role', () => {
+    expect(refusal(() => assertMayGrant(admin, SPACE, builtIn('owner')))).toBe(
+      'auth.grant.ownerOnly',
+    );
+    // Demoting and removing an owner.
+    expect(refusal(() => assertMayGrant(admin, SPACE, builtIn('editor'), builtIn('owner')))).toBe(
+      'auth.grant.ownerOnly',
+    );
+    expect(refusal(() => assertMayGrant(admin, SPACE, null, builtIn('owner')))).toBe(
+      'auth.grant.ownerOnly',
+    );
+    expect(refusal(() => assertMayGrant(admin, SPACE, builtIn('admin'), builtIn('editor')))).toBe(
+      null,
+    );
+    for (const [next, current] of [
+      [builtIn('owner'), null],
+      [builtIn('editor'), builtIn('owner')],
+      [null, builtIn('owner')],
+    ] as const) {
+      expect(refusal(() => assertMayGrant(owner, SPACE, next, current))).toBeNull();
+    }
+  });
+
+  it('caps a role, and the role it replaces, at the grants the caller holds', () => {
+    const manager = principal({
+      spaces: { [SPACE]: 'manager' },
+      permissions: { [SPACE]: ['space:read', 'user:read', 'user:write', 'content:read'] },
+    });
+    const custom = (grants: string[]) => ({ role: 'custom', grants });
+    expect(
+      refusal(() => assertMayGrant(manager, SPACE, custom(['space:read', 'content:read']))),
+    ).toBeNull();
+    expect(
+      refusal(() => assertMayGrant(manager, SPACE, custom(['content:read:type-1']))),
+    ).toBeNull();
+    expect(refusal(() => assertMayGrant(manager, SPACE, custom(['content:write:type-1'])))).toBe(
+      'auth.grant.beyondOwn',
+    );
+    expect(refusal(() => assertMayGrant(manager, SPACE, builtIn('editor')))).toBe(
+      'auth.grant.beyondOwn',
+    );
+    // Demoting or removing someone above the caller.
+    expect(
+      refusal(() => assertMayGrant(manager, SPACE, custom(['space:read']), builtIn('admin'))),
+    ).toBe('auth.grant.beyondOwn');
+    expect(refusal(() => assertMayGrant(manager, SPACE, null, builtIn('admin')))).toBe(
+      'auth.grant.beyondOwn',
+    );
+  });
+
+  it("binds an API key restriction, a superadmin's too", () => {
+    const key = principal({
+      spaces: { [SPACE]: 'owner' },
+      viaApiKey: true,
+      allowedGrants: ['space:read', 'user:write'],
+    });
+    expect(refusal(() => assertMayGrant(key, SPACE, builtIn('editor')))).toBe(
+      'auth.grant.beyondOwn',
+    );
+    const root = principal({ role: 'superadmin', spaces: {} });
+    expect(
+      refusal(() => assertMayGrant(root, SPACE, builtIn('owner'), builtIn('owner'))),
+    ).toBeNull();
+    const confined = principal({ role: 'superadmin', spaces: {}, allowedGrants: ['user:write'] });
+    expect(refusal(() => assertMayGrant(confined, SPACE, builtIn('editor')))).toBe(
+      'auth.grant.beyondOwn',
+    );
+  });
+
+  it('needs a caller', () => {
+    expect(refusal(() => assertMayGrant(null, SPACE, builtIn('viewer')))).toBe('auth.unauthorized');
   });
 });

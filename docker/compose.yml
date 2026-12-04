@@ -191,6 +191,11 @@ services:
     environment:
       # The management API nginx proxies for the admin.
       MANAGEMENT_API_URL: ${MANAGEMENT_API_URL:-http://api:3000}
+      # Narrow the admin's enforced CSP, comma-separated origins; empty keeps the defaults
+      # (frames and images from anywhere, calls only to its own origin).
+      CSP_FRAME_SRC: ${CSP_FRAME_SRC:-}
+      CSP_IMG_SRC: ${CSP_IMG_SRC:-}
+      CSP_CONNECT_SRC: ${CSP_CONNECT_SRC:-}
     ports:
       - '${ADMIN_PORT:-3002}:80'
 

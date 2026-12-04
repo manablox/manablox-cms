@@ -1,4 +1,10 @@
-import { ManabloxError, type StorageConfig } from '@manablox/core';
+import { randomBytes } from 'node:crypto';
+import {
+  ASSET_KEY_PREFIX,
+  extensionForMimeType,
+  ManabloxError,
+  type StorageConfig,
+} from '@manablox/core';
 import type { StorageDriver, StorageDriverFactory } from './driver.js';
 import { LocalStorageDriver } from './local.js';
 import { S3StorageDriver } from './s3.js';
@@ -29,12 +35,19 @@ export function createStorageDriver(config: StorageConfig): StorageDriver {
   return factory(config as unknown as Record<string, unknown>);
 }
 
-/** Builds `<space>/<year>/<month>/<name>.<ext>` with a random discriminator. */
-export function buildStorageKey(spaceId: string, filename: string, at = new Date()): string {
+/**
+ * Builds `assets/<space>/<year>/<month>/<name>-<random>.<ext>`. The extension comes from the
+ * type the upload was checked as, not the client's filename, and is left off for an unknown
+ * one; the 64-bit discriminator keeps keys unguessable.
+ */
+export function buildStorageKey(
+  spaceId: string,
+  filename: string,
+  mimeType: string,
+  at = new Date(),
+): string {
   const dot = filename.lastIndexOf('.');
   const stem = dot > 0 ? filename.slice(0, dot) : filename;
-  const ext = dot > 0 ? filename.slice(dot + 1).toLowerCase() : '';
-
   const safeStem =
     stem
       .normalize('NFKD')
@@ -43,10 +56,10 @@ export function buildStorageKey(spaceId: string, filename: string, at = new Date
       .toLowerCase()
       .slice(0, 80) || 'file';
 
-  const safeExt = ext.replace(/[^a-z0-9]/g, '').slice(0, 10);
+  const ext = extensionForMimeType(mimeType);
   const year = at.getUTCFullYear();
   const month = String(at.getUTCMonth() + 1).padStart(2, '0');
-  const discriminator = Math.random().toString(36).slice(2, 8);
+  const discriminator = randomBytes(8).toString('hex');
 
-  return `${spaceId}/${year}/${month}/${safeStem}-${discriminator}${safeExt ? `.${safeExt}` : ''}`;
+  return `${ASSET_KEY_PREFIX}${spaceId}/${year}/${month}/${safeStem}-${discriminator}${ext ? `.${ext}` : ''}`;
 }

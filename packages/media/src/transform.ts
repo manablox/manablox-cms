@@ -1,4 +1,4 @@
-import type { AssetImageEdits, MediaPreset } from '@manablox/core';
+import { type AssetImageEdits, type MediaPreset, normaliseMimeType } from '@manablox/core';
 import sharp, { type Metadata, type Sharp } from 'sharp';
 import { coverWindow, hasAdjustments, rotatedSize } from './edits.js';
 
@@ -122,6 +122,30 @@ export async function probeImage(body: Buffer | string, mimeType: string) {
   }
 }
 
+/** Formats an upload is written again in to drop its metadata; others are stored as sent. */
+const REWRITE: Readonly<Record<string, (image: Sharp) => Sharp>> = {
+  'image/jpeg': (image) => image.jpeg({ quality: 92 }),
+  'image/png': (image) => image.png(),
+  'image/webp': (image) => image.webp({ quality: 92 }),
+  'image/tiff': (image) => image.tiff(),
+};
+
+/**
+ * The image written again without EXIF (location included), XMP and IPTC, turned upright
+ * and keeping its colour profile; `null` when it carries none of them or is not a format
+ * written again (HEIC, AVIF, GIF), so the upload is stored as sent.
+ */
+export async function withoutMetadata(
+  body: Buffer | string,
+  mimeType: string,
+): Promise<Buffer | null> {
+  const write = REWRITE[mimeType];
+  if (!write) return null;
+  const meta = await sharp(body).metadata();
+  if (!meta.exif && !meta.xmp && !meta.iptc) return null;
+  return write(sharp(body).autoOrient().keepIccProfile()).toBuffer();
+}
+
 /** A rendered variant's stored dimensions. */
 export async function renderedSize(
   body: Buffer,
@@ -139,7 +163,10 @@ function orientedSize(meta: Metadata): { width: number; height: number } | null 
     : { width: meta.width, height: meta.height };
 }
 
-/** Magic-number sniffing for the formats worth trusting; falls back to the declared type. */
+/**
+ * Magic-number sniffing for the formats worth trusting; falls back to the declared type,
+ * normalised so the allowlist compares what is stored.
+ */
 export async function detectMimeType(body: Buffer, declared: string): Promise<string> {
   const signatures: Array<[string, number[]]> = [
     ['image/png', [0x89, 0x50, 0x4e, 0x47]],
@@ -170,5 +197,5 @@ export async function detectMimeType(body: Buffer, declared: string): Promise<st
   }
 
   // Unrecognised bytes keep the declared type; the allowlist still applies.
-  return declared;
+  return normaliseMimeType(declared);
 }

@@ -264,7 +264,8 @@ jobs:
           add cms-api Dockerfile.api \
             '^apps/api/' '^apps/public-api/' '^docker/Dockerfile\.api$' '^docker/dist-exports\.mjs$'
           add cms-admin Dockerfile.admin \
-            '^apps/admin/' '^docker/Dockerfile\.admin$' '^docker/nginx\.admin\.conf$'
+            '^apps/admin/' '^docker/Dockerfile\.admin$' '^docker/nginx\.admin\.conf$' \
+            '^docker/nginx-security-headers\.sh$' '^docker/check-admin-headers\.sh$'
           add site Dockerfile.site \
             '^apps/site/' '^docker/Dockerfile\.site$' '^docker/dist-exports\.mjs$'
 
@@ -317,3 +318,15 @@ jobs:
           provenance: mode=max
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+      # The admin image's security headers (SEC-P1-7): a local copy from the same cache.
+      - if: matrix.image == 'cms-admin'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          load: true
+          tags: cms-admin:headers
+          cache-from: type=gha,scope=${{ matrix.image }}
+      - if: matrix.image == 'cms-admin'
+        run: sh docker/check-admin-headers.sh cms-admin:headers

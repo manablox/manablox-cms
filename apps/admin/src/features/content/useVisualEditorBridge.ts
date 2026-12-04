@@ -2,6 +2,7 @@ import type { AdminPreviewFrame, AdminPreviewTarget } from '@manablox/admin-plug
 import type { DraftDocument } from '@manablox/admin-sdk/features/content/model/draft';
 import type { ContentTypeSummary, FieldTypeMeta } from '@manablox/admin-sdk/lib/api-types';
 import { plainClone } from '@manablox/admin-sdk/lib/clone';
+import { httpHref } from '@manablox/core';
 import {
   createEditorChannel,
   type FieldPath,
@@ -61,21 +62,18 @@ export function useVisualEditorBridge(options: VisualEditorBridgeOptions) {
   let channel: ReturnType<typeof createEditorChannel> | null = null;
 
   const target = () => options.target?.() ?? null;
+  // Only an http(s) page is framed: a `javascript:` or `data:` source runs in the admin.
+  const siteUrl = () => httpHref(options.siteUrl());
   const previewOrigin = computed(() => {
     const own = target();
-    if (own) return own.src ? (own.origin ?? '') : '';
-    const url = options.siteUrl();
-    if (!url) return '';
-    try {
-      return new URL(url).origin;
-    } catch {
-      return '';
-    }
+    if (own) return httpHref(own.src) ? (own.origin ?? '') : '';
+    const url = siteUrl();
+    return url ? new URL(url).origin : '';
   });
   const previewSrc = computed(() => {
     const own = target();
-    if (own) return own.src ?? '';
-    const url = options.siteUrl();
+    if (own) return httpHref(own.src) ?? '';
+    const url = siteUrl();
     return url ? `${url.replace(/\/$/, '')}/preview` : '';
   });
 

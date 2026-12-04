@@ -9,6 +9,7 @@ import {
   responseDigestPlugin,
   type YogaOptions,
 } from '@manablox/api-graphql';
+import { allowedTypeIds, assertCan, isSuperadmin } from '@manablox/auth';
 import type { ResponseMeta } from '@manablox/cache';
 import {
   ENVIRONMENT_HEADER,
@@ -44,11 +45,11 @@ export function mountGraphQL(app: Hono, runtime: Runtime, mode: SurfaceMode): vo
     maxDepth: limits.of('maxDepth'),
     maxComplexity: limits.of('maxComplexity'),
     // The request's space environment on public; otherwise the headers that select the data.
-    schemaSpaceId: (request, server) =>
-      (server.scope as ResolvedScope | null | undefined) ??
-      (mode.isPublic
-        ? ((server.spaceId as string | null) ?? null)
-        : (request.headers.get('x-manablox-space') ?? undefined)),
+    // An instance superadmin without a space header gets every space's production types.
+    schemaSpaceId: (_request, server) => {
+      const access = server.access as Access;
+      return access.scope ?? (access.anySpace ? undefined : access.spaceId);
+    },
     ...(mode.isPublic ? publicServerOptions(runtime, mode) : {}),
     buildContext: deliveryContext(runtime, mode),
   });
@@ -60,9 +61,14 @@ export function mountGraphQL(app: Hono, runtime: Runtime, mode: SurfaceMode): vo
     manablox.config.cache.enabled &&
     !manablox.config.publicApi.persistedOperations;
 
-  // Preview reads drafts, so it needs a principal; only the preview header resolves one.
-  const wantsPreview = principal(runtime, {
-    when: (c) => !mode.isPublic && c.req.header(previewHeader) !== undefined,
+  // Only what goes beyond the published production of one space needs a principal: preview,
+  // another environment, or no space header. Other requests stay anonymous delivery.
+  const caller = principal(runtime, {
+    when: (c) =>
+      !mode.isPublic &&
+      (c.req.header(previewHeader) !== undefined ||
+        c.req.header(ENVIRONMENT_HEADER) !== undefined ||
+        !c.req.header(SPACE_HEADER)),
   });
 
   // Before anything reads the body; parsing and the limit rules only see what fits.
@@ -73,33 +79,21 @@ export function mountGraphQL(app: Hono, runtime: Runtime, mode: SurfaceMode): vo
       errorResponse(c, ManabloxError.tooLarge('graphql.body.tooLarge', { max: maxBodyBytes })),
   });
 
-  app.all(manablox.config.graphql.path, sized, wantsPreview, async (c) => {
+  app.all(manablox.config.graphql.path, sized, caller, async (c) => {
     // Shared with the yoga context, so the plugins fill it for the cache middleware.
     const delivery: ResponseMeta = {};
     c.set('delivery', delivery);
-    // Hidden until its import finished.
-    const spaceId = mode.isPublic ? publicSpaceOf(c) : c.req.header('x-manablox-space');
-    if (spaceId && !(await runtime.spaces.isReady(spaceId))) {
-      return errorResponse(c, ManabloxError.notFound('space.notFound', { spaceId }));
+    let access: Access;
+    try {
+      access = mode.isPublic
+        ? await publicAccess(runtime, c)
+        : await managementAccess(runtime, c, previewHeader);
+    } catch (error) {
+      return errorResponse(c, error);
     }
-    // Public: the API host's environment. Management: the environment header, production
-    // when absent; another environment needs `environments`.
-    let scope: ResolvedScope | null = null;
-    if (mode.isPublic) scope = publicScopeOf(c);
-    else if (spaceId && isUuid(spaceId)) {
-      try {
-        scope = await runtime.environments.forRequest(
-          spaceId,
-          c.req.header(ENVIRONMENT_HEADER) ?? null,
-          principalOf(c),
-        );
-      } catch (error) {
-        return errorResponse(c, error);
-      }
-    }
+    const { spaceId, scope, preview } = access;
     // Staging is never indexed.
     if (stagingIdOf(scope)) c.header('x-robots-tag', 'noindex, nofollow');
-    const preview = principalOf(c) !== null;
     const refused = await deliveryRefusal(runtime, c, spaceId, preview);
     if (refused) return refused;
     const spaceLimits = await limits.forSpace(spaceId ?? null);
@@ -123,15 +117,106 @@ export function mountGraphQL(app: Hono, runtime: Runtime, mode: SurfaceMode): vo
     }
     const response = await yoga.handle(request, {
       delivery,
-      preview,
       limits: spaceLimits,
-      scope,
-      ...(mode.isPublic ? { spaceId } : {}),
+      access,
     } as never);
     if (delivery.cached) markCached(c);
     if (stagingIdOf(scope)) response.headers.set('x-robots-tag', 'noindex, nofollow');
+    // What a principal reads is its own.
+    if (access.personal) response.headers.set('cache-control', 'private, no-store');
     return response;
   });
+}
+
+/** The header naming the space of a management request. */
+const SPACE_HEADER = 'x-manablox-space';
+
+/** What a request may read, decided before Yoga runs. */
+interface Access {
+  /** The space every read stays in; `null` only for an instance superadmin without a header. */
+  spaceId: string | null;
+  /** The environment of `spaceId`; production when absent. */
+  scope: ResolvedScope | null;
+  /** Reads drafts. */
+  preview: boolean;
+  /** Production types the principal's grants cover, `null` for all; see `DeliveryReader`. */
+  grantedTypeIds: string[] | null;
+  /** A root field's `spaceId` names the space: an instance superadmin without a space header. */
+  anySpace: boolean;
+  /** Read for a principal, so never stored by a shared cache. */
+  personal: boolean;
+}
+
+/** Public: the space and environment of the API host, published only. */
+async function publicAccess(runtime: Runtime, c: Context): Promise<Access> {
+  const spaceId = publicSpaceOf(c);
+  // Hidden until its import finished.
+  if (spaceId && !(await runtime.spaces.isReady(spaceId))) {
+    throw ManabloxError.notFound('space.notFound', { spaceId });
+  }
+  const scope = publicScopeOf(c);
+  return { spaceId, scope, preview: false, grantedTypeIds: null, anySpace: false, personal: false };
+}
+
+/**
+ * Management: the space header names the one space a request reads, so its switches and
+ * quotas apply; only an instance superadmin may leave it out and name spaces per field.
+ * Anonymous requests read the published production. Drafts and other environments need a
+ * principal allowed to read the space, and show only the types its grants cover.
+ */
+async function managementAccess(
+  runtime: Runtime,
+  c: Context,
+  previewHeader: string,
+): Promise<Access> {
+  const caller = principalOf(c);
+  const preview = c.req.header(previewHeader) !== undefined;
+  const named = c.req.header(SPACE_HEADER);
+  if (!named) {
+    if (!isSuperadmin(caller)) throw ManabloxError.badRequest('graphql.spaceRequired');
+    return {
+      spaceId: null,
+      scope: null,
+      preview,
+      grantedTypeIds: null,
+      anySpace: true,
+      personal: true,
+    };
+  }
+  if (!isUuid(named)) throw ManabloxError.badRequest('graphql.spaceRequired');
+  // Hidden until its import finished.
+  if (!(await runtime.spaces.isReady(named))) {
+    throw ManabloxError.notFound('space.notFound', { spaceId: named });
+  }
+  // Before the environment: it refuses a caller without grants, which a pending session is.
+  if (caller?.twoFactorPending) throw ManabloxError.forbidden('auth.twoFactor.enrolmentRequired');
+  // The environment header, production when absent; another one needs `environments`, and a
+  // key limited to environments only those. A caller outside the space is refused first.
+  const scope = await runtime.environments.forRequest(
+    named,
+    c.req.header(ENVIRONMENT_HEADER) ?? null,
+    caller,
+  );
+  if (!preview && scope.production) {
+    return {
+      spaceId: named,
+      scope,
+      preview,
+      grantedTypeIds: null,
+      anySpace: false,
+      personal: false,
+    };
+  }
+  if (!caller) throw ManabloxError.unauthorized();
+  assertCan(caller, named, 'content:read');
+  return {
+    spaceId: named,
+    scope,
+    preview,
+    grantedTypeIds: allowedTypeIds(caller, named, 'content:read'),
+    anySpace: false,
+    personal: true,
+  };
 }
 
 /**
@@ -261,20 +346,15 @@ function publicServerOptions(runtime: Runtime, mode: SurfaceMode): Partial<YogaO
 function deliveryContext(runtime: Runtime, mode: SurfaceMode): YogaOptions['buildContext'] {
   const { manablox } = runtime;
   const spaceRows = cachedSpaceRows(manablox, runtime.repos);
-  return async (request, server) => {
-    const preview = server.preview === true;
-    // On public the space comes from the pin or the host, not the header.
-    const spaceId = mode.isPublic
-      ? ((server.spaceId as string | null) ?? null)
-      : request.headers.get('x-manablox-space');
-    const scope = (server.scope as ResolvedScope | null | undefined) ?? null;
-    const loaders = createLoaders(
-      runtime.repos,
-      !preview,
-      mode.isPublic
-        ? { spaceId, environment: scope, publishedAssetsOnly: true, spaceRows }
-        : { environment: scope, spaceRows },
-    );
+  return async (_request, server) => {
+    const { spaceId, scope, preview, grantedTypeIds, anySpace } = server.access as Access;
+    // Bound to the request's space; assets only once published, except in preview.
+    const loaders = createLoaders(runtime.repos, !preview, {
+      spaceId,
+      environment: scope,
+      publishedAssetsOnly: !preview,
+      spaceRows,
+    });
     const touched = mode.isPublic ? createTouchedIds() : undefined;
 
     return {
@@ -292,10 +372,12 @@ function deliveryContext(runtime: Runtime, mode: SurfaceMode): YogaOptions['buil
         spaceId,
         scope,
         published: !preview,
+        grantedTypeIds,
         touched,
       }),
       preview,
       spaceId,
+      anySpace,
       scope,
       blockData: await blockDeliveries(manablox, spaceId),
       ...(touched ? { touched } : {}),

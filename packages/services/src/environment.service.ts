@@ -23,17 +23,27 @@ export interface EnvironmentRequester {
   allowedEnvironmentIds?: readonly string[] | null | undefined;
 }
 
+export interface EnvironmentServiceOptions<R extends EnvironmentRequester> {
+  /**
+   * Whether a requester belongs to the space (holds any grant there), checked before an
+   * environment is looked up so a stranger learns nothing about the space's environments. The
+   * server passes its RBAC; without it, requests are not checked here.
+   */
+  member?: (requester: R, spaceId: string) => boolean;
+}
+
 /**
  * Resolves a space's environments. `production` is kept in process (an LRU, see
  * `localCache`) until the space's `space:<id>` cache tag is purged, here or in another
  * process.
  */
-export class EnvironmentService {
+export class EnvironmentService<R extends EnvironmentRequester = EnvironmentRequester> {
   private readonly productions: LocalCache<SpaceEnvironmentRow>;
 
   constructor(
     private readonly manablox: Manablox,
     private readonly repos: Repositories,
+    private readonly options: EnvironmentServiceOptions<R> = {},
   ) {
     this.productions = localCache(manablox, { max: PRODUCTIONS_KEPT, ttlMs: PRODUCTION_TTL_MS });
     // Also without `attachCache` (bare service setups): this process's purges.
@@ -88,21 +98,24 @@ export class EnvironmentService {
   }
 
   /**
-   * A request's environment by machine name. Besides production it needs the `environments`
-   * feature; an API key limited to other environments is refused.
+   * A request's environment by machine name. A requester outside the space is refused first. Besides production it needs the `environments` feature; an API key limited to other
+   * environments is refused.
    */
   async forRequest(
     spaceId: string,
     machineName?: string | null,
-    requester?: EnvironmentRequester | null,
+    requester?: R | null,
   ): Promise<ResolvedScope> {
+    if (requester && this.options.member && !this.options.member(requester, spaceId)) {
+      throw ManabloxError.forbidden('auth.forbidden', { spaceId });
+    }
     const scope = await this.scope(spaceId, machineName);
     await this.admit(scope, requester);
     return scope;
   }
 
   /** The checks `forRequest` runs, for a scope resolved elsewhere (a host, a share link). */
-  async admit(scope: ResolvedScope, requester?: EnvironmentRequester | null): Promise<void> {
+  async admit(scope: ResolvedScope, requester?: R | null): Promise<void> {
     if (!scope.production) {
       const feature = await this.manablox.controls.feature(scope.spaceId, 'environments');
       if (!feature.enabled) throw featureDenied('environments', feature);

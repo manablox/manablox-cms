@@ -260,7 +260,7 @@ describe('taking snapshots', () => {
     } finally {
       storage.put = put;
     }
-    expect(await storage.list(`snapshots/${space.id}/`)).toEqual([]);
+    expect(await storage.list(`private/snapshots/${space.id}/`)).toEqual([]);
     const [event] = await eventsSince(mark, 'snapshot.failed');
     expect(event?.payload).toMatchObject({ spaceId: space.id, trigger: 'manual' });
   });
@@ -365,7 +365,7 @@ describe('deleted asset files', () => {
       expect(await snapshots.retainDeleted({ id: asset.id, keys: [key] }, [space.id])).toBe(true);
       clock = null;
       await ctx.repos.assets.delete(asset.id);
-      const tombstone = `trash/2026-01-10/${asset.id}.json`;
+      const tombstone = `private/trash/2026-01-10/${asset.id}.json`;
       expect(storage.objects.has(tombstone)).toBe(true);
 
       // Within the default week the bytes stay.
@@ -392,7 +392,7 @@ describe('deleted asset files', () => {
       // The row stays, as a restore recreates it.
       await snapshots.purgeTrash(new Date(deletedAt.getTime() + 30 * DAY));
       expect(storage.objects.has(key)).toBe(true);
-      expect(storage.objects.has(`trash/2026-02-10/${asset.id}.json`)).toBe(false);
+      expect(storage.objects.has(`private/trash/2026-02-10/${asset.id}.json`)).toBe(false);
     } finally {
       clock = null;
       await restore();
@@ -517,7 +517,7 @@ describe('restoring', () => {
       expect((await snapshots.list(result.spaceId)).map((entry) => entry.id)).toEqual([
         manifest.id,
       ]);
-      expect(await storage.list(`snapshots/${space.id}/`)).toEqual([]);
+      expect(await storage.list(`private/snapshots/${space.id}/`)).toEqual([]);
       const audit = await ctx.repos.audit.page({
         spaceId: result.spaceId,
         actions: ['space.restore'],

@@ -56,5 +56,6 @@ export function readSpaceAssetSettings(
   if (typeof block.maxFileSize === 'number' && block.maxFileSize > 0) {
     out.maxFileSize = block.maxFileSize;
   }
+  if (block.keepMetadata === true) out.keepMetadata = true;
   return out;
 }

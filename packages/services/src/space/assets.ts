@@ -68,6 +68,7 @@ export async function setAssetSettings(
   const assets: SpaceAssetSettings = {};
   if (input.allowedMimeTypes) assets.allowedMimeTypes = input.allowedMimeTypes;
   if (input.maxFileSize) assets.maxFileSize = input.maxFileSize;
+  if (input.keepMetadata) assets.keepMetadata = true;
 
   const settings = { ...space.settings };
   if (Object.keys(assets).length) settings.assets = assets;

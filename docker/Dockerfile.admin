@@ -3,7 +3,9 @@
 # The admin, built to plain files and served by nginx.
 #
 # At runtime the image reads MANAGEMENT_API_URL (default http://api:3000), the management
-# API it proxies (rpc, auth, media, uploads, transfers, realtime, plugins).
+# API it proxies (rpc, auth, media, uploads, transfers, realtime, plugins), and CSP_FRAME_SRC,
+# CSP_IMG_SRC and CSP_CONNECT_SRC, which narrow the admin's enforced CSP
+# (docker/nginx-security-headers.sh). TLS and HSTS belong to the proxy in front.
 #
 # Only the admin and the workspace packages it depends on are installed: `turbo prune`
 # cuts the workspace and the lockfile down to them, so an edit elsewhere leaves the
@@ -32,10 +34,12 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
 COPY --from=prune /app/out/full/ .
 RUN pnpm --filter @manablox/admin build
 
-FROM nginx:1.27-alpine AS runtime
+FROM nginx:1.30-alpine AS runtime
 COPY --from=build /app/apps/admin/dist /usr/share/nginx/html
 # nginx fills in `${VAR}` from the environment when it starts (its templates folder).
 COPY docker/nginx.admin.conf /etc/nginx/templates/default.conf.template
+# Writes the security header snippet before nginx starts; a bad CSP_* stops the container.
+COPY --chmod=755 docker/nginx-security-headers.sh /docker-entrypoint.d/40-manablox-security-headers.sh
 ENV MANAGEMENT_API_URL=http://api:3000
 EXPOSE 80
 HEALTHCHECK --interval=15s --timeout=3s CMD wget -qO- http://127.0.0.1/ >/dev/null || exit 1

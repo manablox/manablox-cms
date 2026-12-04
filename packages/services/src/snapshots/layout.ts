@@ -1,5 +1,5 @@
 import type { Readable } from 'node:stream';
-import type { SnapshotInterval } from '@manablox/core';
+import { PRIVATE_KEY_PREFIX, type SnapshotInterval } from '@manablox/core';
 
 /** The storage snapshots and deleted asset files are kept in; a `StorageDriver` fits. */
 export interface SnapshotStorage {
@@ -38,10 +38,10 @@ export interface SnapshotCounts {
   menus: number;
 }
 
-export const SNAPSHOT_PREFIX = 'snapshots/';
+export const SNAPSHOT_PREFIX = `${PRIVATE_KEY_PREFIX}snapshots/`;
 
-/** Deleted asset files kept for restores: `trash/<yyyy-mm-dd>/<assetId>.json`. */
-export const TRASH_PREFIX = 'trash/';
+/** Deleted asset files kept for restores: `private/trash/<yyyy-mm-dd>/<assetId>.json`. */
+export const TRASH_PREFIX = `${PRIVATE_KEY_PREFIX}trash/`;
 
 const SNAPSHOT_ID = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -66,7 +66,8 @@ export const manifestKey = (spaceId: string, id: string): string =>
 
 /** Space id and snapshot id of a manifest key; `null` for any other key. */
 export function parseManifestKey(key: string): { spaceId: string; id: string } | null {
-  const match = /^snapshots\/([^/]+)\/([^/]+)\.manifest\.json$/.exec(key);
+  if (!key.startsWith(SNAPSHOT_PREFIX)) return null;
+  const match = /^([^/]+)\/([^/]+)\.manifest\.json$/.exec(key.slice(SNAPSHOT_PREFIX.length));
   if (!match?.[1] || !match[2] || !UUID.test(match[1]) || !isSnapshotId(match[2])) return null;
   return { spaceId: match[1], id: match[2] };
 }

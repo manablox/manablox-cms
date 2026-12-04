@@ -111,7 +111,7 @@ describe('snapshot endpoints of the control API', () => {
     const snapshot = await json(created);
     expect(snapshot).toMatchObject({ spaceId, machineName, trigger: 'manual' });
     expect(snapshot).not.toHaveProperty('manabloxSnapshot');
-    const files = await readdir(join(dir, 'files', 'snapshots', spaceId));
+    const files = await readdir(join(dir, 'files', 'private', 'snapshots', spaceId));
     expect(files.sort()).toEqual([`${snapshot.id}.json.gz`, `${snapshot.id}.manifest.json`]);
 
     const listed = await json(await control(`/snapshots?spaceId=${spaceId}`));
@@ -177,6 +177,6 @@ describe('deleted asset files', () => {
     expect(await api.repos.assets.findById(assetId)).toBeNull();
     expect(await exists(join(dir, 'files', key))).toBe(true);
     const day = new Date().toISOString().slice(0, 10);
-    expect(await exists(join(dir, 'files', 'trash', day, `${assetId}.json`))).toBe(true);
+    expect(await exists(join(dir, 'files', 'private', 'trash', day, `${assetId}.json`))).toBe(true);
   });
 });

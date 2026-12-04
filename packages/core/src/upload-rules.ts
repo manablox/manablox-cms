@@ -2,7 +2,7 @@
 
 import type { ResolvedUploadRules } from './controls/types.js';
 import type { SpaceAssetSettings, StorageConfig } from './media-config.js';
-import { intersectMimeTypes } from './mime.js';
+import { intersectMimeTypes, isActiveMimeType } from './mime.js';
 
 /** Without `FILE_MAX_SIZE_MB` or `storage.maxFileSize`. */
 export const DEFAULT_MAX_FILE_SIZE = 25 * 1024 * 1024;
@@ -45,9 +45,10 @@ export function narrowUploadRules(
   };
 }
 
-/** True when the rules admit `mimeType`. */
+/** True when the rules admit `mimeType`; an active type only by its exact entry. */
 export function uploadTypeAllowed(mimeType: string, rules: UploadRules): boolean {
   const allowed = rules.allowedMimeTypes;
+  if (isActiveMimeType(mimeType)) return allowed?.includes(mimeType) ?? false;
   if (allowed === null) return true;
   return allowed.some((entry) =>
     entry.endsWith('/') ? mimeType.startsWith(entry) : mimeType === entry,

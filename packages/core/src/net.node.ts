@@ -1,5 +1,6 @@
 import { lookup } from 'node:dns/promises';
-import { BlockList, isIP } from 'node:net';
+import { BlockList, isIP, type LookupFunction } from 'node:net';
+import { Agent, fetch as undiciFetch } from 'undici';
 import { ManabloxError } from './errors.js';
 
 /**
@@ -159,11 +160,48 @@ export type HostPolicy = Pick<SafeFetchOptions, 'allowPrivateNetwork' | 'allowHo
 
 /** Refuses non-http(s) URLs and hosts resolving to private addresses. */
 export async function assertAllowedUrl(url: URL, options: HostPolicy): Promise<void> {
+  await checkedUrl(url, options);
+}
+
+/** `assertAllowedUrl`, answering as `allowedAddresses` does. */
+async function checkedUrl(url: URL, options: HostPolicy): Promise<string[] | null> {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw ManabloxError.badRequest('net.blocked', { url: url.href, reason: 'protocol' });
   }
   const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
-  await allowedAddresses(url.hostname, port, options, { url: url.href });
+  return allowedAddresses(url.hostname, port, options, { url: url.href });
+}
+
+/**
+ * A `net.connect` lookup that resolves through the policy's resolver and refuses private
+ * addresses, so a connection goes only to an address that was checked: DNS cannot answer one
+ * way for the check and another for the connect (rebinding). For undici's and Node's agents.
+ */
+export function guardedLookup(options: Pick<HostPolicy, 'resolve'>): LookupFunction {
+  return (hostname, lookupOptions, callback) => {
+    const wanted =
+      lookupOptions.family === 'IPv4'
+        ? 4
+        : lookupOptions.family === 'IPv6'
+          ? 6
+          : lookupOptions.family;
+    resolveOrRefuse(hostname, options)
+      .then((addresses) => {
+        const blocked = addresses.find(isPrivateAddress);
+        if (blocked) {
+          throw ManabloxError.badRequest('net.blocked', { host: hostname, address: blocked });
+        }
+        const entries = addresses
+          .map((address) => ({ address, family: isIP(address) }))
+          .filter((entry) => !wanted || entry.family === wanted);
+        const [first] = entries;
+        if (!first)
+          throw ManabloxError.badRequest('net.blocked', { host: hostname, reason: 'unresolved' });
+        if (lookupOptions.all) callback(null, entries);
+        else callback(null, first.address, first.family);
+      })
+      .catch((error: NodeJS.ErrnoException) => callback(error, '', 0));
+  };
 }
 
 /**
@@ -248,26 +286,62 @@ export function configuredSafeFetch(
   });
 }
 
+/** The headers a request keeps when a redirect takes it to another origin. */
+const CROSS_ORIGIN_HEADERS = ['accept', 'accept-language', 'content-type', 'user-agent'];
+
 /**
- * `fetch` with the guards above: each redirect hop is checked and the body is capped.
- * Known gap: DNS may resolve differently between check and connect.
+ * `fetch` with the guards above: each redirect hop is checked and the body is capped. A host
+ * the policy checks is connected to through `guardedLookup`, so only a checked address is
+ * reached; one it lets through (`allowPrivateNetwork`, `allowHosts`) by name. The caller's
+ * signal, and with it its deadline, holds across every hop.
  */
 export function createSafeFetch(options: SafeFetchOptions): typeof fetch {
-  const inner = options.fetch ?? globalThis.fetch;
+  const pinned = options.fetch ? null : new Agent({ connect: { lookup: guardedLookup(options) } });
+  const byName = options.fetch ? null : new Agent();
+
+  async function send(hop: Hop, signal: AbortSignal, checked: boolean): Promise<Response> {
+    const init = {
+      method: hop.method,
+      headers: hop.headers,
+      ...(hop.body ? { body: hop.body } : {}),
+      redirect: 'manual' as const,
+      signal,
+    };
+    if (options.fetch) return options.fetch(new Request(hop.url, init));
+    try {
+      const response = await undiciFetch(hop.url, {
+        ...init,
+        headers: [...hop.headers],
+        dispatcher: (checked ? pinned : byName) as Agent,
+      });
+      return response as unknown as Response;
+    } catch (error) {
+      // undici wraps a refused lookup as `fetch failed`.
+      const cause = (error as { cause?: unknown }).cause;
+      throw ManabloxError.is(cause) ? cause : error;
+    }
+  }
 
   return async function safeFetch(input, init) {
     const request = new Request(input as string | URL | Request, init);
-    let url = new URL(request.url);
-    let current = request;
+    // Read once: a 307/308 sends it again.
+    let hop: Hop = {
+      url: new URL(request.url),
+      method: request.method,
+      headers: request.headers,
+      body: request.body ? await request.arrayBuffer() : null,
+    };
 
-    for (let hop = 0; ; hop++) {
-      await assertAllowedUrl(url, options);
-      const response = await inner(current, { redirect: 'manual' });
+    for (let count = 0; ; count++) {
+      const { url } = hop;
+      const checked = (await checkedUrl(url, options)) !== null;
+      const response = await send(hop, request.signal, checked);
 
       if (![301, 302, 303, 307, 308].includes(response.status)) {
         return capBody(response, options.maxResponseBytes, url);
       }
-      if (hop >= options.maxRedirects) {
+      if (count >= options.maxRedirects) {
+        await response.body?.cancel();
         throw ManabloxError.badRequest('net.tooManyRedirects', {
           url: url.href,
           max: options.maxRedirects,
@@ -276,26 +350,37 @@ export function createSafeFetch(options: SafeFetchOptions): typeof fetch {
 
       const location = response.headers.get('location');
       if (!location) return capBody(response, options.maxResponseBytes, url);
+      await response.body?.cancel();
       const next = new URL(location, url);
       // 303, and 301/302 on non-GET, continue as a bodiless GET, as browsers do.
-      const drops = response.status === 303 || (response.status !== 307 && response.status !== 308);
-      current = new Request(next, {
-        method: drops && current.method !== 'GET' ? 'GET' : current.method,
-        headers: stripAuthAcrossHosts(current.headers, url, next),
-        ...(drops || current.method === 'GET' ? {} : { body: await current.clone().text() }),
-      });
-      url = next;
+      const drops = response.status !== 307 && response.status !== 308;
+      hop = {
+        url: next,
+        method: drops ? 'GET' : hop.method,
+        headers: headersAcross(hop.headers, url, next),
+        body: drops ? null : hop.body,
+      };
     }
   };
 }
 
-/** Drops credentials on cross-origin redirects. */
-function stripAuthAcrossHosts(headers: Headers, from: URL, to: URL): Headers {
+/** One request of a redirect chain. */
+interface Hop {
+  url: URL;
+  method: string;
+  headers: Headers;
+  body: ArrayBuffer | null;
+}
+
+/** On a redirect to another origin, only `CROSS_ORIGIN_HEADERS`: no key, token or cookie. */
+function headersAcross(headers: Headers, from: URL, to: URL): Headers {
   if (from.origin === to.origin) return headers;
-  const copy = new Headers(headers);
-  copy.delete('authorization');
-  copy.delete('cookie');
-  return copy;
+  const kept = new Headers();
+  for (const name of CROSS_ORIGIN_HEADERS) {
+    const value = headers.get(name);
+    if (value !== null) kept.set(name, value);
+  }
+  return kept;
 }
 
 /** Reads at most `max` bytes; fails instead of truncating. */

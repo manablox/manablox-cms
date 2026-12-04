@@ -235,6 +235,9 @@ catalogs:
     typescript:
       specifier: ^7.0.2
       version: 7.0.2
+    undici:
+      specifier: ^8.14.0
+      version: 8.14.0
     vite:
       specifier: ^8.4.1
       version: 8.4.1
@@ -947,6 +950,9 @@ importers:
       pino-pretty:
         specifier: 'catalog:'
         version: 13.2.0
+      undici:
+        specifier: 'catalog:'
+        version: 8.14.0
     devDependencies:
       '@manablox/config-typescript':
         specifier: workspace:*

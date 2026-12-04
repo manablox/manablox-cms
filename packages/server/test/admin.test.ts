@@ -4,13 +4,7 @@ import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from '
 import type { ManabloxPlugin } from '@manablox/core';
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
-import { policy } from '../src/middleware/csp.js';
-import {
-  adminPluginRoutes,
-  adminRoutes,
-  inlineScriptHashes,
-  resolveAdminDir,
-} from '../src/routes/admin.js';
+import { adminPluginRoutes, adminRoutes, resolveAdminDir } from '../src/routes/admin.js';
 import { negotiateEncoding } from '../src/routes/admin-files.js';
 import { tempDirs } from './helpers/temp-dir.js';
 
@@ -319,24 +313,5 @@ describe('plugin admin bundles', () => {
     const entry = String(body.plugins[0]?.entry);
     expect((await routes.request(entry)).status).toBe(200);
     expect((await routes.request('/')).status).toBe(404);
-  });
-});
-
-describe('inlineScriptHashes', () => {
-  it('hashes the inline scripts, such as the import map, and skips external ones', () => {
-    const dir = tempDir();
-    const map = '{"imports":{"vue":"/assets/shared-vue.js"}}';
-    writeFileSync(
-      join(dir, 'index.html'),
-      `<script type="importmap">${map}</script><script type="module" src="/assets/index.js"></script>`,
-    );
-    const hashes = inlineScriptHashes(dir);
-    expect(hashes).toHaveLength(1);
-    expect(hashes[0]).toMatch(/^'sha256-[A-Za-z0-9+/]+=*'$/);
-    const value = policy(
-      { enabled: true, reportOnly: false, frameSrc: [], imgSrc: [], connectSrc: [] },
-      hashes,
-    );
-    expect(value).toContain(`script-src 'self' ${hashes[0]}`);
   });
 });

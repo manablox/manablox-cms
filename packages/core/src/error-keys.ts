@@ -52,6 +52,8 @@ export const ERROR_KEYS = [
   'config.server.clientIpHeaderInvalid',
 
   'auth.forbidden',
+  'auth.grant.ownerOnly',
+  'auth.grant.beyondOwn',
   'auth.superadminRequired',
   'auth.sessionRequired',
   'auth.signUp.closed',
@@ -81,6 +83,7 @@ export const ERROR_KEYS = [
   'asset.file.required',
   'asset.file.single',
   'asset.mimeType.notAllowed',
+  'asset.key.private',
   'asset.tooLarge',
   'asset.notAnImage',
   'asset.crop.outOfBounds',
@@ -162,6 +165,8 @@ export const ERROR_KEYS = [
   'graphql.introspection.disabled',
   'graphql.persisted.required',
   'graphql.persisted.notFound',
+  'graphql.spaceRequired',
+  'graphql.spaceMismatch',
 
   'media.notAnImage',
   'media.format.unsupported',
@@ -223,6 +228,7 @@ export const ERROR_KEYS = [
   'space.create.failed',
   'space.machineName.taken',
   'space.defaultLocale.notInLocales',
+  'space.url.httpOnly',
   'space.plugin.unknown',
   'space.plugin.off',
   'space.plugin.invalid',

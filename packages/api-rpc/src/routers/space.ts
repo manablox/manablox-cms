@@ -1,4 +1,4 @@
-import { actorRoles } from '@manablox/auth';
+import { actorRoles, assertMayGrant, can, type Principal, roleGrants } from '@manablox/auth';
 import { SPACE_BLOCK_IDS, SPACE_TEMPLATE_IDS } from '@manablox/core';
 import {
   applySpaceStarter,
@@ -8,6 +8,7 @@ import {
 } from '@manablox/services';
 import { z } from 'zod';
 import { authed, base, scoped, superadminWrite } from '../base.js';
+import type { RpcContext } from '../context.js';
 import {
   contentTypePlan,
   locale,
@@ -56,7 +57,11 @@ const spaceFields = z.object({
   name: z.string().min(1).max(200),
   machineName,
   description: z.string().nullable().optional(),
-  url: z.string().url().nullable().optional(),
+  url: z
+    .url({ protocol: /^https?$/ })
+    .max(2048)
+    .nullable()
+    .optional(),
   defaultLocale: locale,
   locales: localeList,
   settings: z.record(z.string(), z.unknown()).optional(),
@@ -66,6 +71,36 @@ const spaceSchema = spaceFields.extend({
   defaultLocale: locale.default('en'),
   locales: localeList.default(['en']),
 });
+
+/**
+ * Refuses giving `role` (`null`: removing the member) in place of the member's current role
+ * unless the caller may (`assertMayGrant`). An unknown role is left to the service to refuse.
+ */
+async function assertMayGrantMember(
+  context: RpcContext,
+  spaceId: string,
+  userId: string,
+  role: string | null,
+): Promise<void> {
+  const next = role === null ? null : await roleGrants(context.repos, spaceId, role);
+  if (role !== null && !next) return;
+  const held = await context.repos.users.findSpaceRole(userId, spaceId);
+  const current = held
+    ? ((await roleGrants(context.repos, spaceId, held)) ?? { role: held, grants: [] })
+    : null;
+  assertMayGrant(context.principal, spaceId, next, current);
+}
+
+/** Spaces whose members the caller may offer elsewhere (`user:write`); `null` for any account. */
+function managedSpaces(principal: Principal | null): string[] | null {
+  if (!principal) return [];
+  if (principal.role === 'superadmin' && !principal.allowedSpaceIds) return null;
+  const spaceIds =
+    principal.role === 'superadmin'
+      ? (principal.allowedSpaceIds ?? [])
+      : Object.keys(principal.spaces);
+  return spaceIds.filter((spaceId) => can(principal, spaceId, 'user:write'));
+}
 
 /** A space without its group, invisible outside the control API. */
 function visible<T extends { groupId: string | null }>(space: T): Omit<T, 'groupId'> {
@@ -174,6 +209,8 @@ export const spaceRouter = {
       spaceScoped.extend({
         allowedMimeTypes: z.array(mimeTypePattern).max(50).optional(),
         maxFileSize: z.number().int().positive().nullable().optional(),
+        /** Keeps EXIF, XMP and IPTC of uploaded images, location included. */
+        keepMetadata: z.boolean().optional(),
       }),
     )
     .handler(async ({ input, context }) =>
@@ -181,6 +218,7 @@ export const spaceRouter = {
         await context.spaces.setAssetSettings(input.spaceId, {
           ...(input.allowedMimeTypes?.length ? { allowedMimeTypes: input.allowedMimeTypes } : {}),
           ...(input.maxFileSize ? { maxFileSize: input.maxFileSize } : {}),
+          ...(input.keepMetadata ? { keepMetadata: true } : {}),
         }),
       ),
     ),
@@ -228,14 +266,17 @@ export const spaceRouter = {
   grant: scoped('user:write')
     .input(spaceScoped.extend({ userId: uuid, role: machineName }))
     .handler(async ({ input, context }) => {
+      await assertMayGrantMember(context, input.spaceId, input.userId, input.role);
       await context.spaces.grant(input.spaceId, input.userId, input.role);
       return { ok: true };
     }),
 
-  /** Users who are not yet members, for the add-member picker. */
+  /** Users who are not yet members, for the add-member picker: from the caller's own spaces. */
   candidates: scoped('user:write')
     .input(spaceScoped.extend({ search: searchTerm.optional() }))
-    .handler(async ({ input, context }) => context.spaces.candidates(input.spaceId, input.search)),
+    .handler(async ({ input, context }) =>
+      context.spaces.candidates(input.spaceId, input.search, managedSpaces(context.principal)),
+    ),
 
   /** Grants one role to several users. */
   addMembers: scoped('user:write')
@@ -245,14 +286,20 @@ export const spaceRouter = {
         role: machineName.default('editor'),
       }),
     )
-    .handler(async ({ input, context }) => ({
-      ok: true,
-      added: await context.spaces.addMembers(input.spaceId, input.userIds, input.role),
-    })),
+    .handler(async ({ input, context }) => {
+      // Members already in are skipped, so only the role given counts.
+      const role = await roleGrants(context.repos, input.spaceId, input.role);
+      if (role) assertMayGrant(context.principal, input.spaceId, role);
+      return {
+        ok: true,
+        added: await context.spaces.addMembers(input.spaceId, input.userIds, input.role),
+      };
+    }),
 
   revoke: scoped('user:write')
     .input(spaceScoped.extend({ userId: uuid }))
     .handler(async ({ input, context }) => {
+      await assertMayGrantMember(context, input.spaceId, input.userId, null);
       await context.spaces.revoke(input.spaceId, input.userId);
       return { ok: true };
     }),

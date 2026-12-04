@@ -1,3 +1,5 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import { ManabloxError } from '../src/errors.js';
 import { allowedAddresses, createSafeFetch, isPrivateAddress } from '../src/net.node.js';
@@ -310,5 +312,130 @@ describe('allowHosts', () => {
     // A URL carrying credentials never becomes a request at all.
     await expect(fetch('http://ollama@other:11434/')).rejects.toThrow();
     await expect(fetch('http://[::1]:8080/')).resolves.toBeInstanceOf(Response);
+  });
+});
+
+/** A local HTTP server for the connection tests; records each request it gets. */
+async function serve(handler: (request: IncomingMessage, response: ServerResponse) => void) {
+  const seen: IncomingMessage[] = [];
+  const server = createServer((request, response) => {
+    seen.push(request);
+    handler(request, response);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    port: (server.address() as AddressInfo).port,
+    seen,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+const live = (extra: Partial<Parameters<typeof createSafeFetch>[0]> = {}) =>
+  createSafeFetch({
+    allowPrivateNetwork: false,
+    maxResponseBytes: 1000,
+    maxRedirects: 2,
+    ...extra,
+  });
+
+describe('SEC-P1-6 connections', () => {
+  it('connects only to an address it checked, so a rebinding name cannot turn inwards', async () => {
+    const server = await serve((_request, response) => response.end('inside'));
+    try {
+      // Public for the check, then the loopback the server listens on.
+      let calls = 0;
+      const fetch = live({
+        resolve: async () => (calls++ === 0 ? ['93.184.216.34'] : ['127.0.0.1']),
+      });
+      await expect(fetch(`http://rebind.test:${server.port}/`)).rejects.toMatchObject({
+        key: 'net.blocked',
+      });
+      expect(server.seen).toHaveLength(0);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('keeps the caller deadline across a redirect', async () => {
+    const server = await serve((request, response) => {
+      if (request.url === '/start') {
+        response.writeHead(302, { location: '/hang' });
+        response.end();
+      }
+      // `/hang` never answers.
+    });
+    try {
+      const fetch = live({ allowPrivateNetwork: true });
+      const started = Date.now();
+      await expect(
+        fetch(`http://127.0.0.1:${server.port}/start`, { signal: AbortSignal.timeout(300) }),
+      ).rejects.toThrow();
+      expect(Date.now() - started).toBeLessThan(3000);
+      expect(server.seen.map((request) => request.url)).toEqual(['/start', '/hang']);
+    } finally {
+      await server.close();
+    }
+  }, 10_000);
+
+  it('sends the body again on a 307', async () => {
+    const server = await serve((request, response) => {
+      if (request.url === '/start') {
+        response.writeHead(307, { location: '/end' });
+        response.end();
+        return;
+      }
+      let body = '';
+      request.on('data', (chunk) => (body += chunk));
+      request.on('end', () => response.end(`${request.method} ${body}`));
+    });
+    try {
+      const fetch = live({ allowPrivateNetwork: true });
+      const response = await fetch(`http://127.0.0.1:${server.port}/start`, {
+        method: 'POST',
+        body: 'payload',
+      });
+      expect(await response.text()).toBe('POST payload');
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('keeps only harmless headers when a redirect crosses to another origin', async () => {
+    const seen: Headers[] = [];
+    const fetch = createSafeFetch({
+      allowPrivateNetwork: true,
+      maxResponseBytes: 1000,
+      maxRedirects: 2,
+      fetch: (async (input: string | URL | Request) => {
+        const request = input as Request;
+        seen.push(request.headers);
+        return request.url.includes('start')
+          ? new Response(null, { status: 302, headers: { location: 'https://elsewhere.test/x' } })
+          : ok();
+      }) as typeof fetch,
+    });
+    await fetch('https://example.test/start', {
+      headers: {
+        accept: 'application/json',
+        'accept-language': 'de',
+        'content-type': 'application/json',
+        'user-agent': 'manablox',
+        authorization: 'Bearer s3cret',
+        cookie: 'session=1',
+        'x-api-key': 'k3y',
+        'x-custom': 'anything',
+      },
+    });
+    expect(seen[0]?.get('x-api-key')).toBe('k3y');
+    expect(Object.fromEntries(seen[1] ?? [])).toEqual({
+      accept: 'application/json',
+      'accept-language': 'de',
+      'content-type': 'application/json',
+      'user-agent': 'manablox',
+    });
   });
 });

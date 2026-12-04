@@ -179,17 +179,6 @@ function pluginBundleRoutes(app: Hono, bundles: readonly ServedBundle[]): void {
   });
 }
 
-/** CSP hashes of the inline scripts in the admin's `index.html` (the import map, the theme). */
-export function inlineScriptHashes(dir: string): string[] {
-  const html = readFileSync(join(dir, 'index.html'), 'utf8');
-  return [...html.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(
-    (match) =>
-      `'sha256-${createHash('sha256')
-        .update(match[1] ?? '')
-        .digest('base64')}'`,
-  );
-}
-
 /** The plugin bundle routes alone, for an admin served elsewhere that proxies them here. */
 export function adminPluginRoutes(plugins: readonly ManabloxPlugin[], logger?: WarnLogger): Hono {
   const app = new Hono();

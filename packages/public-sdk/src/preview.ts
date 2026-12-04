@@ -1,8 +1,10 @@
 import { ManabloxClient, type ManabloxClientOptions } from './client.js';
 
 export interface PreviewClientOptions extends ManabloxClientOptions {
-  /** An API key with read access, required to read drafts. */
+  /** An API key allowed to read content in `spaceId`, required to read drafts. */
   apiKey: string;
+  /** The space whose drafts to read; the management API serves preview for one space. */
+  spaceId: string;
 }
 
 /**

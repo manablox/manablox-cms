@@ -1,5 +1,10 @@
 import { gzipSync } from 'node:zlib';
-import { type AnyRetentionKey, type RetentionKey, retentionControlKey } from '@manablox/core';
+import {
+  type AnyRetentionKey,
+  PRIVATE_KEY_PREFIX,
+  type RetentionKey,
+  retentionControlKey,
+} from '@manablox/core';
 import type { Manablox } from '@manablox/core/node';
 import type {
   AuditEntryRow,
@@ -117,7 +122,7 @@ export async function spaceAuditRetention(
 export function auditExportKey(spaceId: string | null, rows: readonly AuditEntryRow[]): string {
   const stamp = (row: AuditEntryRow | undefined) =>
     (row?.at ?? new Date(0)).toISOString().replaceAll(':', '');
-  return `audit-exports/${spaceId ?? 'instance'}/${stamp(rows[0])}-${stamp(rows.at(-1))}.ndjson.gz`;
+  return `${PRIVATE_KEY_PREFIX}audit-exports/${spaceId ?? 'instance'}/${stamp(rows[0])}-${stamp(rows.at(-1))}.ndjson.gz`;
 }
 
 /**

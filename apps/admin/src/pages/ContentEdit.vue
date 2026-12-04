@@ -7,6 +7,7 @@ import { useMenusFor } from '@manablox/admin-sdk/features/menus/queries';
 import { useCan, useFeature } from '@manablox/admin-sdk/lib/space';
 import { typeIcon } from '@manablox/admin-sdk/lib/type-icon';
 import { useSpaceStore } from '@manablox/admin-sdk/stores/space';
+import { httpHref } from '@manablox/core';
 import { computed, defineAsyncComponent, ref, useTemplateRef } from 'vue';
 import { useRouter } from 'vue-router';
 import EditorLayout from '~/components/layout/EditorLayout.vue';
@@ -56,7 +57,7 @@ const offersVisual = computed(
   () =>
     Boolean(contentType.value?.hasSlug) &&
     (contentType.value?.fields ?? []).some((field) => spaces.fieldTypeMeta(field.type)?.nested) &&
-    (Boolean(spaces.current?.url) || previewTargets.value.length > 0),
+    (httpHref(spaces.current?.url) !== null || previewTargets.value.length > 0),
 );
 
 const { section, isNewRoute, backLabel } = useContentRoute();

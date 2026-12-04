@@ -43,7 +43,7 @@ export interface RpcRuntime {
   contentTypes: ContentTypeService;
   spaces: SpaceService;
   /** A space's environments; resolves each request's. */
-  environments: EnvironmentService;
+  environments: EnvironmentService<Principal>;
   users: UserService;
   invitations: InvitationService;
   emailVerification: EmailVerificationService;

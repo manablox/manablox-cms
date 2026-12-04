@@ -26,7 +26,7 @@ beforeAll(async () => {
 });
 
 /** A context whose reader records each list call and answers with a fixed total. */
-const context = (spaceId: string | null) => {
+const context = (spaceId: string | null, anySpace = false) => {
   const calls: { spaceId: string; args: Record<string, unknown> }[] = [];
   const reader = {
     list: async (space: string, args: Record<string, unknown>) => {
@@ -34,7 +34,7 @@ const context = (spaceId: string | null) => {
       return { items: [], total: 42, limit: Number(args.limit), offset: Number(args.offset) };
     },
   };
-  return { calls, value: { spaceId, reader } as unknown as GraphQLContext };
+  return { calls, value: { spaceId, anySpace, reader } as unknown as GraphQLContext };
 };
 
 const run = (schema: GraphQLSchema, source: string, contextValue: GraphQLContext) =>
@@ -75,10 +75,27 @@ describe('contentsPage', () => {
     expect(ctx.calls).toEqual([]);
   });
 
-  it('prefers the spaceId argument over the request space on a shared instance', async () => {
+  it('SEC-P1-1 refuses a spaceId argument other than the request space', async () => {
     const ctx = context(CTX_SPACE);
-    await run(open, `{ contentsPage(spaceId: "${ARG_SPACE}") { total } }`, ctx.value);
-    expect(ctx.calls.map((call) => call.spaceId)).toEqual([ARG_SPACE]);
+    const result = await run(
+      open,
+      `{ contentsPage(spaceId: "${ARG_SPACE}") { total } }`,
+      ctx.value,
+    );
+    expect(result.errors?.[0]?.originalError).toMatchObject({ key: 'graphql.spaceMismatch' });
+    expect(ctx.calls).toEqual([]);
+    await run(open, `{ contentsPage(spaceId: "${CTX_SPACE}") { total } }`, ctx.value);
+    expect(ctx.calls.map((call) => call.spaceId)).toEqual([CTX_SPACE]);
+  });
+
+  it('SEC-P1-1 takes the spaceId argument without a request space only where any space is allowed', async () => {
+    const query = `{ contentsPage(spaceId: "${ARG_SPACE}") { total } }`;
+    const bound = context(null);
+    await run(open, query, bound.value);
+    expect(bound.calls).toEqual([]);
+    const any = context(null, true);
+    await run(open, query, any.value);
+    expect(any.calls.map((call) => call.spaceId)).toEqual([ARG_SPACE]);
   });
 });
 

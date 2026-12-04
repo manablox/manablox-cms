@@ -132,7 +132,7 @@ export interface CredentialView {
   slug: string;
   kind: CredentialKind;
   provider: string;
-  /** The public (non-secret) fields, in clear. */
+  /** The public (non-secret) fields in clear; a `custom` credential's names with empty values. */
   data: Record<string, string>;
   /** The last four characters of the first secret. */
   hint: string | null;

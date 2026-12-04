@@ -38,8 +38,8 @@ Each field of a document is available directly (`page.summary`) and under `field
 | `url` | The address of your CMS API. Required |
 | `transport` | `'graphql'` (default) or `'rest'`. Both give the same results |
 | `locale` | The language to read, e.g. `'de'` |
-| `spaceId` | Only needed when you read from a management API instead of the public one |
-| `environment` | With `spaceId`: the environment to read, e.g. `'staging'`. Production when left out. A public API reads the environment of its address instead |
+| `spaceId` | Required when you read from a management API; a public API reads the space of its address |
+| `environment` | With `spaceId`: the environment to read, e.g. `'staging'`. Production when left out. On a management API another environment needs an API key, see the preview client. A public API reads the environment of its address instead |
 | `cache` | `{ ttl, max }` to keep answers in memory for `ttl` milliseconds, or `false` |
 | `timeout` | How long one request may take, in milliseconds |
 | `retry` | `{ attempts, baseDelay, maxDelay }` to retry failed requests |
@@ -88,11 +88,15 @@ Failed requests throw an error you can check with `instanceof`: `ManabloxHttpErr
 ```ts
 import { createPreviewClient } from '@manablox/public-sdk/preview';
 
-const preview = createPreviewClient({ url: 'https://cms.example.com', apiKey: process.env.MANABLOX_KEY });
+const preview = createPreviewClient({
+  url: 'https://cms.example.com',
+  spaceId: process.env.MANABLOX_SPACE_ID,
+  apiKey: process.env.MANABLOX_KEY,
+});
 ```
 
-Reads unpublished drafts. It needs an API key, so use it only in server code, never in
-the browser.
+Reads the unpublished drafts of one space, showing only the content types the key may read.
+It needs an API key, so use it only in server code, never in the browser.
 
 ## TypeScript types for your content
 

@@ -3,6 +3,7 @@ import { builtinFieldTypes } from '@manablox/fields';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EnvironmentService } from '../src/environment.service.js';
 import { createServiceContext, type ServiceContext } from '../src/testing.js';
+import { SpaceTransferService } from '../src/transfer/service.js';
 import { TEST_TYPES } from './helpers/types.js';
 
 let ctx: ServiceContext;
@@ -81,12 +82,12 @@ describe('member candidates', () => {
     await ctx.spaces.grant(ctx.spaceId, member.id, 'editor');
 
     ctx.resetQueryCount();
-    const all = await ctx.spaces.candidates(ctx.spaceId);
+    const all = await ctx.spaces.candidates(ctx.spaceId, undefined, null);
     expect(ctx.queryCount()).toBe(1);
     expect(all.map((user) => user.id)).toContain(outsider.id);
     expect(all.map((user) => user.id)).not.toContain(member.id);
 
-    const found = await ctx.spaces.candidates(ctx.spaceId, 'outsider');
+    const found = await ctx.spaces.candidates(ctx.spaceId, 'outsider', null);
     expect(found.map((user) => user.email)).toEqual(['outsider@example.com']);
   });
 });
@@ -257,5 +258,96 @@ describe('the space:after hooks', () => {
     } finally {
       for (const off of offs) off();
     }
+  });
+});
+
+describe('SEC-P1-3 space URLs', () => {
+  const scripted = ['javascript:alert(1)', 'data:text/html,x', 'vbscript:msgbox(1)'];
+  const refusal = {
+    key: 'space.validation.failed',
+    details: [{ key: 'space.url.httpOnly', path: ['url'] }],
+  };
+
+  it('refuses a script URL on create and update, keeping the stored one', async () => {
+    const before = await ctx.repos.spaces.findById(ctx.spaceId);
+    for (const url of scripted) {
+      await expect(
+        ctx.spaces.create({ name: 'Script', machineName: 'script-url', url }, null),
+        url,
+      ).rejects.toMatchObject(refusal);
+      await expect(ctx.spaces.update(ctx.spaceId, { url }), url).rejects.toMatchObject(refusal);
+    }
+    expect(await ctx.repos.spaces.findByMachineName('script-url')).toBeNull();
+    expect((await ctx.repos.spaces.findById(ctx.spaceId))?.url).toBe(before?.url);
+  });
+
+  it('refuses an import whose space has a script URL before anything is staged', async () => {
+    const transfer = new SpaceTransferService(ctx.manablox, ctx.repos, null);
+    const archive = await transfer.export(ctx.spaceId);
+    for (const url of scripted) {
+      const payload = {
+        ...archive,
+        space: { ...archive.space, id: crypto.randomUUID(), machineName: 'imported', url },
+      };
+      await expect(transfer.import(payload), url).rejects.toMatchObject({
+        key: 'space.validation.failed',
+        details: [{ key: 'space.url.httpOnly', path: ['space', 'url'] }],
+      });
+    }
+  });
+});
+
+describe('SEC-P1-4 member candidates', () => {
+  it('come only from the spaces given, and a search takes % and _ literally', async () => {
+    const managed = await ctx.spaces.create(
+      { name: 'Managed', machineName: 'managed-candidates', url: null },
+      null,
+    );
+    const colleague = await ctx.repos.users.create({
+      name: 'Col_league 100%',
+      email: 'colleague@example.com',
+      role: 'editor',
+      passwordHash: 'x',
+    });
+    const stranger = await ctx.repos.users.create({
+      name: 'Stranger',
+      email: 'stranger@example.com',
+      role: 'editor',
+      passwordHash: 'x',
+    });
+    await ctx.spaces.grant(managed.id, colleague.id, 'editor');
+    const idsOf = (rows: Array<{ id: string }>) => rows.map((row) => row.id);
+
+    const within = idsOf(await ctx.spaces.candidates(ctx.spaceId, undefined, [managed.id]));
+    expect(within).toContain(colleague.id);
+    expect(within).not.toContain(stranger.id);
+    expect(await ctx.spaces.candidates(ctx.spaceId, undefined, [])).toEqual([]);
+    expect(idsOf(await ctx.spaces.candidates(ctx.spaceId, undefined, null))).toEqual(
+      expect.arrayContaining([colleague.id, stranger.id]),
+    );
+
+    expect(idsOf(await ctx.spaces.candidates(ctx.spaceId, '100%', null))).toEqual([colleague.id]);
+    expect(idsOf(await ctx.spaces.candidates(ctx.spaceId, '_', null))).toEqual([colleague.id]);
+  });
+});
+
+describe('SEC-P1-5 environment requests', () => {
+  it('refuse a requester who may not read the space before anything is looked up', async () => {
+    const environments = new EnvironmentService<{ member: boolean; allowedEnvironmentIds?: null }>(
+      ctx.manablox,
+      ctx.repos,
+      {
+        member: (requester) => requester.member,
+      },
+    );
+    await expect(
+      environments.forRequest(ctx.spaceId, 'does-not-exist', { member: false }),
+    ).rejects.toMatchObject({ key: 'auth.forbidden' });
+    await expect(
+      environments.forRequest(ctx.spaceId, 'does-not-exist', { member: true }),
+    ).rejects.toMatchObject({ key: 'environment.notFound' });
+    expect(await environments.forRequest(ctx.spaceId, null, null)).toMatchObject({
+      production: true,
+    });
   });
 });

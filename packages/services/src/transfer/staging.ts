@@ -1,4 +1,5 @@
 import type { Readable } from 'node:stream';
+import { PRIVATE_KEY_PREFIX } from '@manablox/core';
 
 /** The storage an import stages its file in; a `StorageDriver` fits. */
 export interface ImportStorage {
@@ -23,11 +24,11 @@ interface StagedFile {
 }
 
 /** Staging prefix of all imports. */
-const IMPORT_STAGING_PREFIX = 'imports/';
+const IMPORT_STAGING_PREFIX = `${PRIVATE_KEY_PREFIX}imports/`;
 
 /**
  * An import's staging area: the export file (so Resume needs no upload), its asset files and
- * their list, under `imports/<id>/`.
+ * their list, under `private/imports/<id>/`.
  */
 export class ImportStaging {
   private readonly root: string;

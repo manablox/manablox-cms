@@ -157,3 +157,74 @@ describe('content permissions narrowed to a type', () => {
     });
   });
 });
+
+describe('SEC-P1-4 roles within the caller grants', () => {
+  const own = [
+    'space:read',
+    'contentType:read',
+    'role:read',
+    'role:write',
+    `content:write:${ids.type}`,
+  ];
+  const roleWriter = () =>
+    stubContext({
+      principal: principal({
+        spaces: { [ids.space]: 'blogger' },
+        permissions: { [ids.space]: own },
+      }),
+    });
+  const input = (permissions: string[]) => ({
+    spaceId: ids.space,
+    name: 'Blogger',
+    machineName: 'blogger',
+    permissions,
+  });
+
+  it('refuses a role:write holder who adds a grant it lacks, to its own role or a new one', async () => {
+    const ctx = roleWriter();
+    const repos = mocks(ctx);
+    repos.roles.findById.mockResolvedValue(row({ permissions: own }));
+    repos.roles.update.mockImplementation(async (_id, data) => row(data));
+    repos.roles.create.mockImplementation(async (_spaceId, data) => row(data));
+    expect(
+      await failure(
+        invoke(roleRouter.update, { ...input([...own, 'content:publish']), id: ids.role }, ctx),
+      ),
+    ).toMatchObject({ code: 'FORBIDDEN', key: 'auth.grant.beyondOwn' });
+    expect(await failure(invoke(roleRouter.create, input(['user:write']), ctx))).toMatchObject({
+      code: 'FORBIDDEN',
+      key: 'auth.grant.beyondOwn',
+    });
+    expect(repos.roles.update).not.toHaveBeenCalled();
+    expect(repos.roles.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses deleting a role that holds more than the caller', async () => {
+    const ctx = roleWriter();
+    const repos = mocks(ctx);
+    repos.roles.findById.mockResolvedValue(row({ permissions: ['space:read', 'space:delete'] }));
+    repos.roles.countMembers.mockResolvedValue(0);
+    expect(
+      await failure(invoke(roleRouter.delete, { spaceId: ids.space, id: ids.role }, ctx)),
+    ).toMatchObject({ code: 'FORBIDDEN', key: 'auth.grant.beyondOwn' });
+    expect(repos.roles.delete).not.toHaveBeenCalled();
+  });
+
+  it('lets it keep a role within its grants, and an owner do anything', async () => {
+    const ctx = roleWriter();
+    const repos = mocks(ctx);
+    repos.roles.findById.mockResolvedValue(row({ permissions: own }));
+    repos.roles.update.mockImplementation(async (_id, data) => row(data));
+    await invoke(roleRouter.update, { ...input([`content:write:${ids.type}`]), id: ids.role }, ctx);
+    expect(repos.roles.update).toHaveBeenCalledOnce();
+
+    const owner = stubContext();
+    mocks(owner).roles.create.mockImplementation(async (_spaceId, data) => row(data));
+    await invoke(
+      roleRouter.create,
+      input(['content:publish', 'user:write', 'space:delete']),
+      owner,
+    );
+    expect(mocks(owner).roles.create).toHaveBeenCalledOnce();
+  });
+});

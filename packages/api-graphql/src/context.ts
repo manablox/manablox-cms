@@ -24,7 +24,13 @@ export interface GraphQLContext {
   reader: DeliveryReader;
   /** Delivery reads the published projection unless the request is in preview mode. */
   preview: boolean;
+  /** The space every read stays in; `null` lets a root field's `spaceId` name it, see `anySpace`. */
   spaceId: string | null;
+  /**
+   * Without `spaceId`, whether a root field's `spaceId` argument may name a space; the host
+   * grants it to an instance superadmin only.
+   */
+  anySpace?: boolean;
   /** The request's environment of `spaceId`; production when absent. */
   scope?: ResolvedScope | null;
   /** Plugin block data delivered in `spaceId`; looked up on first use when absent. */

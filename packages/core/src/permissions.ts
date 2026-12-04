@@ -392,6 +392,22 @@ export function normaliseGrants(
   return { permissions: [...kept], unknown };
 }
 
+/**
+ * The grants in `grants` that `held` does not cover: a typed one by its type or broadly, a
+ * broad one only broadly. A grant outside the catalogue (a removed plugin's) confers nothing,
+ * so it is never beyond.
+ */
+export function grantsBeyond(held: readonly string[], grants: readonly string[]): string[] {
+  const catalogue = allPermissions() as readonly string[];
+  return grants.filter((grant) => {
+    const parsed = parseGrant(grant);
+    if (!parsed || !catalogue.includes(parsed.permission)) return false;
+    return parsed.typeId
+      ? !grantsCover(held, parsed.permission as Permission, parsed.typeId)
+      : !held.includes(grant);
+  });
+}
+
 /** `held` narrowed to `allowed`, as an API key restricts its owner's role. */
 export function intersectGrants(held: readonly string[], allowed: readonly string[]): string[] {
   const out = new Set<string>();

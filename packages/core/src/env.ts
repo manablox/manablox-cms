@@ -147,12 +147,17 @@ export function mediaConfigFromEnv(
   };
 }
 
-/** Default `ALLOWED_MIME_TYPES`: media, text, PDF, office formats and web fonts. Spaces can narrow it. */
+/**
+ * Default `ALLOWED_MIME_TYPES`: media, plain text, CSV, Markdown, PDF, office formats and web
+ * fonts. Spaces can narrow it. No HTML, XML, JavaScript or CSS: see `ACTIVE_MIME_TYPES`.
+ */
 export const DEFAULT_ALLOWED_MIME_TYPES = [
   'image/',
   'video/',
   'audio/',
-  'text/',
+  'text/plain',
+  'text/csv',
+  'text/markdown',
   'application/pdf',
   'application/rtf',
   'application/msword',

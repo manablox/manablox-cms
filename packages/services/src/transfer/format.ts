@@ -19,6 +19,7 @@ import type {
   RoleRow,
   SpaceRow,
 } from '@manablox/db';
+import { assertSpaceUrl } from '../space/url.js';
 
 /** The file format's version; files of any other version are refused. */
 export const SPACE_EXPORT_VERSION = 1;
@@ -385,6 +386,7 @@ export function assertExport(payload: unknown): SpaceExport {
   if (!data.space?.id || !data.space.machineName) {
     throw ManabloxError.badRequest('space.import.notAnExport');
   }
+  assertSpaceUrl(data.space.url, ['space', 'url']);
   return { ...data, sections: sectionsOf(data) } as SpaceExport;
 }
 

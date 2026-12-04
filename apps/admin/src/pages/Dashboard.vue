@@ -12,6 +12,7 @@ import { useCan } from '@manablox/admin-sdk/lib/space';
 import { typeIcon } from '@manablox/admin-sdk/lib/type-icon';
 import { useSessionStore } from '@manablox/admin-sdk/stores/session';
 import { useSpaceStore } from '@manablox/admin-sdk/stores/space';
+import { httpHref } from '@manablox/core';
 import { computed, ref } from 'vue';
 
 /** The space overview. Colour is reserved for status and the primary action. */
@@ -109,16 +110,10 @@ function figureBorders(index: number): string[] {
   return out;
 }
 
+/** The frontend's address, linked only when it is http(s). */
+const siteUrl = computed(() => httpHref(spaces.current?.url));
 /** The frontend's bare host. */
-const siteHost = computed(() => {
-  const url = spaces.current?.url;
-  if (!url) return null;
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
-});
+const siteHost = computed(() => (siteUrl.value ? new URL(siteUrl.value).host : null));
 </script>
 
 <template>
@@ -130,8 +125,8 @@ const siteHost = computed(() => {
         <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-surface-500">
           <span class="font-mono text-xs">{{ spaces.current?.machineName }}</span>
           <a
-            v-if="spaces.current?.url"
-            :href="spaces.current.url"
+            v-if="siteUrl"
+            :href="siteUrl"
             target="_blank"
             rel="noopener"
             class="inline-flex items-center gap-1 hover:text-surface-700 hover:underline dark:hover:text-surface-300"

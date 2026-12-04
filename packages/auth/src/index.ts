@@ -23,6 +23,7 @@ export * from './mails.js';
 export * from './password.js';
 export * from './password-reset.js';
 export * from './rbac.js';
+export * from './role-grants.js';
 export { generateSamlKeys, type SamlKeyPair } from './saml-keys.js';
 export * from './setup-token.js';
 export * from './sso.js';

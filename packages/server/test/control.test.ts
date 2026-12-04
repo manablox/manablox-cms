@@ -405,6 +405,20 @@ describe('spaces', () => {
     expect(response.status).toBe(422);
     expect((await json(response)).error.details[0].key).toBe('space.machineName.taken');
   });
+
+  it('SEC-P1-3 refuses a frontend URL with a script scheme', async () => {
+    for (const url of ['javascript:alert(1)', 'data:text/html,x', 'vbscript:msgbox(1)']) {
+      const response = await call('/control/v1/spaces', {
+        method: 'POST',
+        body: { name: 'Script', machineName: 'script', url },
+      });
+      expect(response.status, url).toBe(422);
+      expect((await json(response)).error.details, url).toContainEqual(
+        expect.objectContaining({ path: ['url'] }),
+      );
+    }
+    expect(await runtime.repos.spaces.findByMachineName('script')).toBeNull();
+  });
 });
 
 describe('state', () => {

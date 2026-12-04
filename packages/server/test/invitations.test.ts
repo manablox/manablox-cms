@@ -336,6 +336,23 @@ describe('inviting', () => {
     );
     expect((await rest(spaceAdmin, 'invitations/revoke', { id })).status).toBe(200);
   });
+
+  it('SEC-P1-4 refuses a space admin who invites an owner', async () => {
+    const owner = await rest(spaceAdmin, 'invitations/create', {
+      email: newEmail(),
+      grants: [{ spaceId: spaceA, role: 'owner' }],
+    });
+    expect(owner.status).toBe(403);
+    expect((await json(owner)).error.key).toBe('auth.grant.ownerOnly');
+    expect(
+      (
+        await rest(root, 'invitations/create', {
+          email: newEmail(),
+          grants: [{ spaceId: spaceA, role: 'owner' }],
+        })
+      ).status,
+    ).toBe(200);
+  });
 });
 
 describe('seats', () => {

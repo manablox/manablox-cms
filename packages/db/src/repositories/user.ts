@@ -1,5 +1,6 @@
 import { ManabloxError, type NotificationPreferences, type SpaceRole } from '@manablox/core';
-import { and, asc, count, desc, eq, inArray, max, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, max, or, type SQL, sql } from 'drizzle-orm';
+import { escapeLike } from '../dialect.js';
 import type { Paginated } from '../pagination.js';
 import type { Pagination } from '../query.js';
 import type { MembershipRow, SpaceRow, UserRow } from '../schema/index.js';
@@ -67,23 +68,38 @@ export class UserRepository extends Repository {
   }
 
   /** Non-members of a space matching a search. */
+  /**
+   * Accounts that are not members of `spaceId`, newest first. With `within`, only members of
+   * those spaces (none for `[]`); `null` for any account.
+   */
   async listNonMembers(
     spaceId: string,
     search: string | undefined,
     limit: number,
+    within: readonly string[] | null,
   ): Promise<UserRow[]> {
+    if (within?.length === 0) return [];
     const { memberships, users } = this.t;
-    const notMember = sql`not exists (select 1 from ${memberships} where ${memberships.userId} = ${users.id} and ${memberships.spaceId} = ${spaceId})`;
-    const where = search
-      ? and(
-          notMember,
-          or(
-            this.dialect.ilike(users.email, `%${search}%`),
-            this.dialect.ilike(users.name, `%${search}%`),
-          ),
-        )
-      : notMember;
-    return this.db.select().from(users).where(where).orderBy(desc(users.createdAt)).limit(limit);
+    const conditions = [
+      sql`not exists (select 1 from ${memberships} where ${memberships.userId} = ${users.id} and ${memberships.spaceId} = ${spaceId})`,
+    ];
+    if (within) {
+      conditions.push(
+        sql`exists (select 1 from ${memberships} where ${memberships.userId} = ${users.id} and ${inArray(memberships.spaceId, [...within])})`,
+      );
+    }
+    if (search) {
+      const term = `%${escapeLike(search)}%`;
+      conditions.push(
+        or(this.dialect.ilike(users.email, term), this.dialect.ilike(users.name, term)) as SQL,
+      );
+    }
+    return this.db
+      .select()
+      .from(users)
+      .where(and(...conditions))
+      .orderBy(desc(users.createdAt))
+      .limit(limit);
   }
 
   /** Every account, oldest first, with membership counts and last sign-in. */

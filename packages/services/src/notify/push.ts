@@ -1,5 +1,6 @@
+import { Agent } from 'node:https';
 import type { PushConfig } from '@manablox/core';
-import type { Logger } from '@manablox/core/node';
+import { guardedLookup, type HostPolicy, type Logger } from '@manablox/core/node';
 import webpush from 'web-push';
 
 export interface PushTarget {
@@ -24,12 +25,18 @@ export function isPushConfigured(config: PushConfig): boolean {
   return Boolean(config.vapidPublicKey && config.vapidPrivateKey);
 }
 
-/** Web Push sender, or `null` without VAPID keys (`manablox push-keys`). */
-export function createPusher(config: PushConfig, logger: Logger): Pusher | null {
+/**
+ * Web Push sender, or `null` without VAPID keys (`manablox push-keys`). Unless
+ * `net.allowPrivateNetwork`, it connects only to public addresses, checked at connect time,
+ * so a push endpoint cannot be pointed at an internal host after it was subscribed. Push
+ * services are public, so `allowHosts` does not apply here.
+ */
+export function createPusher(config: PushConfig, logger: Logger, net: HostPolicy): Pusher | null {
   if (!config.vapidPublicKey || !config.vapidPrivateKey) return null;
   const subject = config.subject ?? 'mailto:admin@localhost';
   const publicKey = config.vapidPublicKey;
   const privateKey = config.vapidPrivateKey;
+  const agent = net.allowPrivateNetwork ? null : new Agent({ lookup: guardedLookup(net) });
 
   return {
     publicKey,
@@ -38,6 +45,7 @@ export function createPusher(config: PushConfig, logger: Logger): Pusher | null 
         await webpush.sendNotification(target, JSON.stringify(payload), {
           vapidDetails: { subject, publicKey, privateKey },
           TTL: 60 * 60 * 24,
+          ...(agent ? { agent } : {}),
         });
         return 'sent';
       } catch (error) {

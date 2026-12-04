@@ -44,6 +44,12 @@ const BUILT_IN_LABELS: Record<(typeof BUILT_IN_ROLES)[number], [string, string]>
   viewer: ['Viewer', 'Read only.'],
 };
 
+/**
+ * Checks the grants a role write hands out, throwing when the caller may not: a transport
+ * passes its caller's limit (`assertGrantsWithin`); without one, the write is trusted.
+ */
+export type HandsOut = (grants: readonly string[]) => void;
+
 /** A space's built-in and custom roles; memberships name them by machine name. */
 export class RoleService {
   private readonly audit;
@@ -89,9 +95,10 @@ export class RoleService {
     return (await this.repos.roles.findByMachineName(spaceId, machineName)) !== null;
   }
 
-  async create(spaceId: string, input: RoleInput): Promise<RoleView> {
+  async create(spaceId: string, input: RoleInput, handsOut?: HandsOut): Promise<RoleView> {
     await this.manablox.controls.assertFeature(spaceId, 'customRoles');
     const data = this.validate(spaceId, input);
+    handsOut?.(data.permissions);
     await this.manablox.controls.assertLimit(spaceId, 'customRolesPerSpace');
     return this.repos.transaction(async (tx) => {
       const row = await tx.roles
@@ -102,10 +109,17 @@ export class RoleService {
     });
   }
 
-  async update(spaceId: string, id: string, input: RoleInput): Promise<RoleView> {
+  async update(
+    spaceId: string,
+    id: string,
+    input: RoleInput,
+    handsOut?: HandsOut,
+  ): Promise<RoleView> {
     await this.manablox.controls.assertFeature(spaceId, 'customRoles');
     const before = await this.get(spaceId, id);
     const data = this.validate(spaceId, input, before.permissions);
+    // Only what the edit adds: a grant the role keeps is not handed out again.
+    handsOut?.(data.permissions.filter((grant) => !before.permissions.includes(grant)));
     return this.repos.transaction(async (tx) => {
       const row = await tx.roles
         .update(id, data)
@@ -118,9 +132,10 @@ export class RoleService {
   }
 
   /** A role still held cannot be deleted. */
-  async delete(spaceId: string, id: string): Promise<void> {
+  async delete(spaceId: string, id: string, handsOut?: HandsOut): Promise<void> {
     await this.manablox.controls.assertFeature(spaceId, 'customRoles');
     const role = await this.get(spaceId, id);
+    handsOut?.(role.permissions);
     await this.repos.transaction(async (tx) => {
       const holders = await tx.roles.countMembers(spaceId, role.machineName);
       if (holders > 0) {

@@ -8,6 +8,7 @@ import { helpOpen, shortcutHint, toggleShortcutsHelp } from '@manablox/admin-sdk
 import { useBreadcrumbStore } from '@manablox/admin-sdk/stores/breadcrumb';
 import { useSpaceStore } from '@manablox/admin-sdk/stores/space';
 import { useUiStore } from '@manablox/admin-sdk/stores/ui';
+import { httpHref } from '@manablox/core';
 import { useIsFetching, useIsMutating } from '@tanstack/vue-query';
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
@@ -53,16 +54,10 @@ const environment = computed(() =>
 
 /** The space's address in production; plugins show an environment's own elsewhere. */
 const siteUrl = computed(() =>
-  isProduction(environmentOf(spaces.currentId)) ? (spaces.current?.url ?? null) : null,
+  isProduction(environmentOf(spaces.currentId)) ? httpHref(spaces.current?.url) : null,
 );
 
-const host = computed(() => {
-  try {
-    return siteUrl.value ? new URL(siteUrl.value).host : null;
-  } catch {
-    return siteUrl.value;
-  }
-});
+const host = computed(() => (siteUrl.value ? new URL(siteUrl.value).host : null));
 </script>
 
 <template>

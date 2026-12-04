@@ -25,6 +25,10 @@
       "types": "./src/hook-docs.ts",
       "default": "./src/hook-docs.ts"
     },
+    "./csp": {
+      "types": "./src/csp.node.ts",
+      "default": "./src/csp.node.ts"
+    },
     "./testing": {
       "types": "./testing/index.ts",
       "default": "./testing/index.ts"
@@ -40,7 +44,8 @@
   },
   "dependencies": {
     "pino": "catalog:",
-    "pino-pretty": "catalog:"
+    "pino-pretty": "catalog:",
+    "undici": "catalog:"
   },
   "devDependencies": {
     "@manablox/config-typescript": "workspace:*",
@@ -70,6 +75,10 @@
       "./hook-docs": {
         "types": "./dist/hook-docs.d.ts",
         "default": "./dist/hook-docs.js"
+      },
+      "./csp": {
+        "types": "./dist/csp.d.ts",
+        "default": "./dist/csp.js"
       },
       "./testing": {
         "types": "./dist/testing.d.ts",

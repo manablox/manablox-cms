@@ -5,6 +5,7 @@ import {
   envUploadRules,
   ManabloxError,
   narrowUploadRules,
+  PRIVATE_KEY_PREFIX,
   purgeTags,
   type ResolvedScope,
   type Scope,
@@ -260,6 +261,7 @@ export class SpaceTransferService {
   ): Promise<ImportResult> {
     const data = assertExport(payload);
     const plan = planSpaceImport(this.manablox, data, selection);
+    assertAssetKeys(plan.assets);
     await this.assertNew(data.space);
     await this.manablox.hooks.run('space:beforeCreate', data.space, {
       manablox: this.manablox,
@@ -533,4 +535,22 @@ function maskParams(params: Record<string, unknown>): Record<string, unknown> {
       typeof value === 'string' ? maskPaths(value) : value,
     ]),
   );
+}
+
+/**
+ * Refuses assets whose key points into private storage: the media route would serve a
+ * snapshot, deleted file or audit export of another space as the asset's original.
+ */
+function assertAssetKeys(assets: ExportedAsset[]): void {
+  const details: ErrorDetail[] = [];
+  for (const [index, asset] of assets.entries()) {
+    if (asset.key.startsWith(PRIVATE_KEY_PREFIX)) {
+      details.push({
+        key: 'asset.key.private',
+        path: ['assets', index],
+        params: { filename: asset.filename },
+      });
+    }
+  }
+  if (details.length) throw ManabloxError.validation(details, 'space.import.assetsRefused');
 }

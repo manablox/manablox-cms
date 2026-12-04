@@ -38,7 +38,8 @@ export function policy(
     [`connect-src 'self'`, ...config.connectSrc],
     [`frame-src ${config.frameSrc.join(' ') || "'none'"}`],
     ["object-src 'none'"],
-    ["base-uri 'self'"],
+    // The admin sets no `<base>`; none may be injected.
+    ["base-uri 'none'"],
     ["form-action 'self'"],
     // Prevents clickjacking.
     ["frame-ancestors 'none'"],

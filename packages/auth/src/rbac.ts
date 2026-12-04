@@ -2,6 +2,7 @@ import {
   type AuditActor,
   allPermissions,
   type ContentPermission,
+  grantsBeyond,
   grantsCover,
   intersectGrants,
   ManabloxError,
@@ -21,6 +22,7 @@ export {
   type ContentAction,
   type ContentPermission,
   type Grant,
+  grantsBeyond,
   grantsCover,
   intersectGrants,
   isBuiltInRole,
@@ -146,6 +148,47 @@ export function isSuperadmin(principal: Principal | null): boolean {
 export function assertSuperadmin(principal: Principal | null): asserts principal is Principal {
   if (!principal) throw ManabloxError.unauthorized();
   if (!isSuperadmin(principal)) throw ManabloxError.forbidden('auth.superadminRequired');
+}
+
+/** A role as it is handed out: its name and the grants it carries in the space. */
+export interface RoleGrants {
+  role: string;
+  grants: readonly string[];
+}
+
+/** Refuses `grants` the principal does not hold in the space; an unrestricted superadmin holds all. */
+export function assertGrantsWithin(
+  principal: Principal | null,
+  spaceId: string,
+  grants: readonly string[],
+): void {
+  if (!principal) throw ManabloxError.unauthorized();
+  if (isSuperadmin(principal)) return;
+  const beyond = grantsBeyond(effectiveGrants(principal, spaceId), grants);
+  if (beyond.length) {
+    throw ManabloxError.forbidden('auth.grant.beyondOwn', { spaceId, grants: beyond.join(', ') });
+  }
+}
+
+/**
+ * Whether the principal may give a member `next` (`null`: remove them) in place of `current`.
+ * An unrestricted superadmin may. Only an owner gives, changes or takes `owner`. Otherwise both
+ * roles may carry only grants the principal holds there: no one hands out more than they have,
+ * nor demotes or removes someone above them.
+ */
+export function assertMayGrant(
+  principal: Principal | null,
+  spaceId: string,
+  next: RoleGrants | null,
+  current: RoleGrants | null = null,
+): void {
+  if (!principal) throw ManabloxError.unauthorized();
+  if (isSuperadmin(principal)) return;
+  const owner = principal.role === 'superadmin' || principal.spaces[spaceId] === 'owner';
+  if ((next?.role === 'owner' || current?.role === 'owner') && !owner) {
+    throw ManabloxError.forbidden('auth.grant.ownerOnly', { spaceId });
+  }
+  assertGrantsWithin(principal, spaceId, [...(next?.grants ?? []), ...(current?.grants ?? [])]);
 }
 
 /** Content types a principal may act on in a space, or `null` for all. */

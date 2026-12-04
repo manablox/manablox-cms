@@ -134,11 +134,46 @@ export function mediaRoutes(runtime: Runtime, options: MediaRouteOptions = {}): 
         'content-type': contentType,
         'content-length': String(body.byteLength),
         'cache-control': cacheControl(found),
+        ...SANDBOXED,
       },
     });
   });
 
   return app;
+}
+
+/**
+ * Media never runs as a page of this origin: sandboxed with nothing to load, and typed as
+ * stored. An SVG or text file opened directly cannot reach the admin's session.
+ */
+const SANDBOXED = {
+  'content-security-policy': "sandbox; default-src 'none'",
+  'x-content-type-options': 'nosniff',
+} as const;
+
+/** Raster formats a browser shows; SVG is markup, so it is downloaded. */
+const RASTER_IMAGES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+  'image/heic',
+  'image/heif',
+  'image/bmp',
+  'image/tiff',
+  'image/x-icon',
+  'image/vnd.microsoft.icon',
+]);
+
+/** Whether an original opens in the browser: raster images, video, audio and PDF. */
+function showsInline(mimeType: string): boolean {
+  return (
+    RASTER_IMAGES.has(mimeType) ||
+    mimeType.startsWith('video/') ||
+    mimeType.startsWith('audio/') ||
+    mimeType === 'application/pdf'
+  );
 }
 
 /** A single `bytes=` range of an object of `size` bytes; `null` for none, `'invalid'` past it. */
@@ -162,7 +197,8 @@ function byteRange(
 
 /**
  * An original, streamed from storage: never held in memory, `Range` answered with 206, and
- * an ETag from the upload's checksum for conditional requests.
+ * an ETag from the upload's checksum for conditional requests. Sandboxed; what is not media a
+ * browser shows is a download.
  */
 async function original(
   c: Context,
@@ -171,11 +207,13 @@ async function original(
   cacheControl: string,
 ): Promise<Response> {
   const etag = asset.checksum ? `"${asset.checksum}"` : null;
+  const disposition = showsInline(asset.mimeType) ? 'inline' : 'attachment';
   const headers: Record<string, string> = {
     'content-type': asset.mimeType,
     'cache-control': cacheControl,
-    'content-disposition': `inline; filename="${encodeURIComponent(asset.filename)}"`,
+    'content-disposition': `${disposition}; filename="${encodeURIComponent(asset.filename)}"`,
     'accept-ranges': 'bytes',
+    ...SANDBOXED,
     ...(etag ? { etag } : {}),
   };
   if (etag && matchesEtag(c.req.header('if-none-match'), etag)) {

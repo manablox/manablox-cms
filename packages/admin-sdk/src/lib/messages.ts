@@ -9,6 +9,8 @@ export const NOT_SAVED = 'Not saved - see the errors marked';
 const MESSAGES: Partial<Record<ErrorKey, string>> = {
   'auth.unauthorized': 'You are not signed in.',
   'auth.forbidden': 'You do not have permission to do that.',
+  'auth.grant.ownerOnly': 'Only an owner can give, change or remove the owner role.',
+  'auth.grant.beyondOwn': 'You can only hand out permissions you hold yourself: {grants}.',
   'auth.superadminRequired': 'Only an instance administrator can do that.',
   'auth.sessionRequired': 'An API key cannot do that; sign in instead.',
   'auth.signUp.closed':
@@ -73,10 +75,14 @@ const MESSAGES: Partial<Record<ErrorKey, string>> = {
   'graphql.introspection.disabled': 'This GraphQL endpoint does not share its schema.',
   'graphql.persisted.required': 'This GraphQL endpoint only runs its registered queries.',
   'graphql.persisted.notFound': 'This GraphQL endpoint does not know that registered query.',
+  'graphql.spaceRequired': 'Name the space in the x-manablox-space header.',
+  'graphql.spaceMismatch':
+    'The spaceId argument {spaceId} is not the space of the x-manablox-space header.',
 
   'space.notFound': 'That space no longer exists.',
   'space.machineName.taken': 'Another space already uses that technical name.',
   'space.defaultLocale.notInLocales': "The default locale must be one of the space's locales.",
+  'space.url.httpOnly': 'The site address must start with http:// or https://.',
   'space.plugin.unknown': 'No plugin "{plugin}" takes part in creating spaces.',
   'space.plugin.off': 'The plugin "{plugin}" is switched off for new spaces.',
   'space.plugin.invalid': 'The plugin settings for the new space are invalid: {message}',
@@ -201,6 +207,7 @@ const MESSAGES: Partial<Record<ErrorKey, string>> = {
   'asset.file.single': 'Upload one file at a time.',
   'asset.tooLarge': 'That file is larger than this space accepts.',
   'asset.mimeType.notAllowed': 'That file type is not allowed in this space.',
+  'asset.key.private': 'The file {filename} points at storage only the server may read.',
   'apiKey.validation.failed': 'The key could not be issued - see the permissions marked.',
   'role.notFound': 'That role no longer exists.',
   'role.validation.failed': 'The role could not be saved - see the fields marked.',

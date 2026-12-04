@@ -7,6 +7,8 @@ const config = libraryConfig({
     index: './src/index.ts',
     node: './src/entries/node.ts',
     'hook-docs': './src/hook-docs.ts',
+    // Alone, so build tools (the admin's Vite config) load it without the rest of `/node`.
+    csp: './src/csp.node.ts',
     testing: './testing/index.ts',
   },
   platform: 'neutral',

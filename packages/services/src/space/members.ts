@@ -83,13 +83,17 @@ export async function addMembers(
   });
 }
 
-/** Non-members for the add-member picker; name, email and id only. */
+/**
+ * Non-members for the add-member picker, name, email and id only: members of the `within`
+ * spaces, the ones the caller manages, or any account for `null` (a superadmin).
+ */
 export async function candidates(
   ctx: SpaceContext,
   spaceId: string,
-  search?: string,
+  search: string | undefined,
+  within: readonly string[] | null,
 ): Promise<SpaceCandidate[]> {
-  const rows = await ctx.repos.users.listNonMembers(spaceId, search, 100);
+  const rows = await ctx.repos.users.listNonMembers(spaceId, search, 100, within);
   return rows.map((user) => ({ id: user.id, name: user.name, email: user.email }));
 }
 

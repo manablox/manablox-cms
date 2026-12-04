@@ -38,6 +38,7 @@ import {
   seatsChanged,
 } from './space/members.js';
 import { exportSpace, importRestored, importSpace, resumeImport } from './space/transfer.js';
+import { assertSpaceUrl } from './space/url.js';
 import {
   applySpacePluginSteps,
   finishSpacePluginSteps,
@@ -135,6 +136,7 @@ export class SpaceService {
     fill?: (space: SpaceRow, repos: TransactionRepositories) => Promise<unknown>,
     committed?: (space: SpaceRow) => Promise<unknown>,
   ): Promise<CreatedSpace> {
+    assertSpaceUrl(input.url);
     assertDefaultIsALocale(
       input.defaultLocale ?? 'en',
       input.locales ?? [input.defaultLocale ?? 'en'],
@@ -172,6 +174,7 @@ export class SpaceService {
   }
 
   async update(spaceId: string, data: Loose<SpaceWriteData>): Promise<SpaceRow> {
+    assertSpaceUrl(data.url);
     const current = await this.ctx.require(spaceId);
     // A partial update checks against the stored value of the half it omits.
     if (data.defaultLocale || data.locales) {
@@ -314,8 +317,12 @@ export class SpaceService {
   }
 
   /** Non-members for the add-member picker; name, email and id only. */
-  candidates(spaceId: string, search?: string): Promise<SpaceCandidate[]> {
-    return candidates(this.ctx, spaceId, search);
+  candidates(
+    spaceId: string,
+    search: string | undefined,
+    within: readonly string[] | null,
+  ): Promise<SpaceCandidate[]> {
+    return candidates(this.ctx, spaceId, search, within);
   }
 
   // -------------------------------------------------------------------------

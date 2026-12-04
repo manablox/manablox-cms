@@ -4,9 +4,11 @@ import {
   AuthMailSender,
   createAuth,
   EmailVerificationService,
+  effectiveGrants,
   InvitationService,
   type ManabloxAuth,
   PasswordResetService,
+  type Principal,
   promoteFirstUser,
   SetupToken,
   SsoService,
@@ -85,7 +87,7 @@ export interface RuntimeBase {
   contentTypes: ContentTypeService;
   spaces: SpaceService;
   /** A space's environments; production cached per process. */
-  environments: EnvironmentService;
+  environments: EnvironmentService<Principal>;
   users: UserService;
   /** The token the first account signs up with. */
   setupToken: SetupToken;
@@ -379,7 +381,11 @@ export function coreServices(
     content,
     contentTypes,
     spaces,
-    environments: new EnvironmentService(manablox, repos),
+    // A requester outside the space learns nothing about its environments. Any grant counts:
+    // a key confined to one type's content holds no `space:read`.
+    environments: new EnvironmentService<Principal>(manablox, repos, {
+      member: (principal, spaceId) => effectiveGrants(principal, spaceId).length > 0,
+    }),
     invitations,
     menus: new MenuService(manablox, repos),
     tags: new TagService(manablox, repos),
@@ -396,7 +402,7 @@ export function coreServices(
 export function managementServices(base: RuntimeBase, mailer: Mailer | null): ManagementServices {
   const { manablox, repos, content, realtime, controlStore } = base;
 
-  const pusher = createPusher(manablox.config.push, manablox.logger);
+  const pusher = createPusher(manablox.config.push, manablox.logger, manablox.config.net);
   const notifications = new NotificationService(manablox, repos, realtime, {
     mailer,
     pusher,

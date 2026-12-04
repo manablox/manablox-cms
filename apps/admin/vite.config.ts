@@ -5,6 +5,7 @@ import { iconNames } from '@manablox/admin-sdk/vite';
 import tailwindcss from '@tailwindcss/vite';
 import vue from '@vitejs/plugin-vue';
 import { defineConfig, type PluginOption, type Rolldown } from 'vite';
+import { cspManifest } from './csp-manifest.ts';
 import { precompress } from './precompress.ts';
 import { sharedModules } from './shared-modules.ts';
 
@@ -25,6 +26,8 @@ export default defineConfig({
     sharedModules(),
     // Emits `virtual:manablox/icon-names` from the icon files.
     iconNames(),
+    // `csp.json`: the hashes of `index.html`'s inline scripts, for the nginx image's CSP.
+    cspManifest(),
     // `.br` and `.gz` copies of the build's text files, which the server sends as they are.
     precompress(),
     // `ANALYZE=1 pnpm build` writes a chunk treemap to `dist/stats.html` and fails above the

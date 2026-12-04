@@ -61,7 +61,7 @@ const designInput = spaceScoped.extend({
 
 const customConfig = z
   .object({
-    baseUrl: z.string().url().max(500),
+    baseUrl: z.url({ protocol: /^https?$/ }).max(500),
     api: z.enum(AI_CUSTOM_APIS),
     capabilities: z.array(z.enum(['text', 'image'])).max(2),
     json: z.boolean(),

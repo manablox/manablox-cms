@@ -411,6 +411,13 @@ describe('space asset settings', () => {
       },
     );
   });
+
+  it('L1 stores whether the space keeps image metadata, off by default', async () => {
+    const kept = await api.spaces.setAssetSettings(spaceId, { keepMetadata: true });
+    expect(kept.settings.assets).toEqual({ keepMetadata: true });
+    const reset = await api.spaces.setAssetSettings(spaceId, {});
+    expect(reset.settings.assets).toBeUndefined();
+  });
 });
 
 describe('other entry points', () => {

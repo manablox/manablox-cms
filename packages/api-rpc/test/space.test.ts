@@ -1,4 +1,4 @@
-import { ids } from '@manablox/core/testing';
+import { fixedId, ids } from '@manablox/core/testing';
 import { applySpaceStarter } from '@manablox/services';
 import { describe, expect, it, vi } from 'vitest';
 import { spaceRouter } from '../src/routers/space.js';
@@ -326,5 +326,152 @@ describe('a space still importing', () => {
     const resumed = vi.spyOn(admin.spaces, 'resumeImport').mockResolvedValue({} as never);
     await invoke(spaceRouter.resumeImport, { spaceId: ids.space }, admin);
     expect(resumed).toHaveBeenCalledWith(ids.space);
+  });
+});
+
+describe('SEC-P1-3 space URL schemes', () => {
+  const scripted = [
+    'javascript:alert(1)',
+    'data:text/html,<script>1</script>',
+    'vbscript:msgbox(1)',
+  ];
+
+  it('refuses a script URL on create and update before anything is written', async () => {
+    const ctx = stubContext({ principal: superadmin() });
+    const repos = mocks(ctx);
+    repos.spaces.findById!.mockResolvedValue(space());
+    for (const url of scripted) {
+      const created = await failure(invoke(spaceRouter.create, { ...space(), url }, ctx));
+      expect(created.code, url).toBe('BAD_REQUEST');
+      const updated = await failure(invoke(spaceRouter.update, { spaceId: ids.space, url }, ctx));
+      expect(updated.code, url).toBe('BAD_REQUEST');
+    }
+    expect(repos.spaces.create).not.toHaveBeenCalled();
+    expect(repos.spaces.update).not.toHaveBeenCalled();
+  });
+
+  it('accepts an http(s) URL and none', async () => {
+    const ctx = stubContext();
+    const repos = mocks(ctx);
+    repos.spaces.findById!.mockResolvedValue(space());
+    repos.spaces.update!.mockResolvedValue(space());
+    for (const url of ['https://example.com', 'http://localhost:3003', null]) {
+      await invoke(spaceRouter.update, { spaceId: ids.space, url }, ctx);
+    }
+    expect(repos.spaces.update).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('SEC-P1-4 handing out space roles', () => {
+  const spaceId = ids.space;
+  const THIRD_SPACE = fixedId(30);
+  const as = (role: string, permissions?: string[]) =>
+    stubContext({
+      principal: principal({
+        spaces: { [spaceId]: role },
+        ...(permissions ? { permissions: { [spaceId]: permissions } } : {}),
+      }),
+    });
+  const twoOwners = [
+    { userId: ids.user, role: 'owner' },
+    { userId: ids.otherUser, role: 'owner' },
+  ];
+
+  it('refuses an admin who makes anyone an owner, themself included', async () => {
+    const ctx = as('admin');
+    const repos = mocks(ctx);
+    repos.users.findSpaceRole!.mockResolvedValue('admin');
+    repos.users.listMembersBySpace!.mockResolvedValue([]);
+    for (const userId of [ids.user, ids.otherUser]) {
+      expect(
+        await failure(invoke(spaceRouter.grant, { spaceId, userId, role: 'owner' }, ctx)),
+      ).toMatchObject({ code: 'FORBIDDEN', key: 'auth.grant.ownerOnly' });
+    }
+    expect(
+      await failure(
+        invoke(spaceRouter.addMembers, { spaceId, userIds: [ids.otherUser], role: 'owner' }, ctx),
+      ),
+    ).toMatchObject({ code: 'FORBIDDEN', key: 'auth.grant.ownerOnly' });
+    expect(repos.users.grant).not.toHaveBeenCalled();
+  });
+
+  it('refuses an admin who demotes or removes an owner', async () => {
+    const ctx = as('admin');
+    const repos = mocks(ctx);
+    repos.users.findSpaceRole!.mockResolvedValue('owner');
+    repos.users.listMembersBySpace!.mockResolvedValue(twoOwners);
+    const target = { spaceId, userId: ids.otherUser };
+    expect(
+      await failure(invoke(spaceRouter.grant, { ...target, role: 'editor' }, ctx)),
+    ).toMatchObject({ code: 'FORBIDDEN', key: 'auth.grant.ownerOnly' });
+    expect(await failure(invoke(spaceRouter.revoke, target, ctx))).toMatchObject({
+      code: 'FORBIDDEN',
+      key: 'auth.grant.ownerOnly',
+    });
+    expect(repos.users.grant).not.toHaveBeenCalled();
+    expect(repos.users.revoke).not.toHaveBeenCalled();
+  });
+
+  it('caps a custom role with user:write at its own grants', async () => {
+    const ctx = as('manager', ['space:read', 'user:read', 'user:write', 'content:read']);
+    const repos = mocks(ctx);
+    repos.roles.findByMachineName!.mockImplementation(async (_space: string, name: string) =>
+      name === 'reader'
+        ? { machineName: 'reader', permissions: ['space:read', 'content:read'] }
+        : null,
+    );
+    repos.users.findSpaceRole!.mockResolvedValue(null);
+    repos.users.listMembersBySpace!.mockResolvedValue([]);
+    const target = { spaceId, userId: ids.otherUser };
+    expect(
+      await failure(invoke(spaceRouter.grant, { ...target, role: 'editor' }, ctx)),
+    ).toMatchObject({ code: 'FORBIDDEN', key: 'auth.grant.beyondOwn' });
+
+    // Someone above the caller can be neither demoted nor removed.
+    repos.users.findSpaceRole!.mockResolvedValue('admin');
+    expect(
+      await failure(invoke(spaceRouter.grant, { ...target, role: 'reader' }, ctx)),
+    ).toMatchObject({ code: 'FORBIDDEN', key: 'auth.grant.beyondOwn' });
+    expect(await failure(invoke(spaceRouter.revoke, target, ctx))).toMatchObject({
+      code: 'FORBIDDEN',
+      key: 'auth.grant.beyondOwn',
+    });
+    expect(repos.users.grant).not.toHaveBeenCalled();
+    expect(repos.users.revoke).not.toHaveBeenCalled();
+
+    // Within its grants it may.
+    repos.users.findSpaceRole!.mockResolvedValue(null);
+    await invoke(spaceRouter.grant, { ...target, role: 'reader' }, ctx);
+    expect(repos.users.grant).toHaveBeenCalledWith(ids.otherUser, spaceId, 'reader');
+  });
+
+  it('E8 offers accounts only from the spaces the caller manages; a superadmin any', async () => {
+    const ctx = stubContext({
+      principal: principal({
+        spaces: { [spaceId]: 'admin', [ids.otherSpace]: 'viewer', [THIRD_SPACE]: 'owner' },
+      }),
+    });
+    const offered = vi.spyOn(ctx.spaces, 'candidates').mockResolvedValue([]);
+    await invoke(spaceRouter.candidates, { spaceId, search: 'a' }, ctx);
+    expect(offered).toHaveBeenCalledWith(spaceId, 'a', [spaceId, THIRD_SPACE]);
+
+    const root = stubContext({ principal: superadmin() });
+    const all = vi.spyOn(root.spaces, 'candidates').mockResolvedValue([]);
+    await invoke(spaceRouter.candidates, { spaceId }, root);
+    expect(all).toHaveBeenCalledWith(spaceId, undefined, null);
+  });
+
+  it('lets an owner make, demote and remove owners', async () => {
+    const ctx = as('owner');
+    const repos = mocks(ctx);
+    repos.users.listMembersBySpace!.mockResolvedValue(twoOwners);
+    const target = { spaceId, userId: ids.otherUser };
+    repos.users.findSpaceRole!.mockResolvedValue('editor');
+    await invoke(spaceRouter.grant, { ...target, role: 'owner' }, ctx);
+    repos.users.findSpaceRole!.mockResolvedValue('owner');
+    await invoke(spaceRouter.grant, { ...target, role: 'editor' }, ctx);
+    await invoke(spaceRouter.revoke, target, ctx);
+    expect(repos.users.grant).toHaveBeenCalledTimes(2);
+    expect(repos.users.revoke).toHaveBeenCalledOnce();
   });
 });

@@ -3,7 +3,10 @@
 /** The local driver: a directory on disk. */
 export interface LocalStorageConfig {
   path: string;
-  /** Base URL a reverse proxy serves the directory from, if any. */
+  /**
+   * Base URL a reverse proxy serves the directory's `assets/` from, if any; never `private/`.
+   * Asset URLs then skip the publish and availability checks.
+   */
   publicUrl?: string;
 }
 
@@ -16,7 +19,10 @@ export interface S3StorageConfig {
   secretAccessKey: string;
   /** Required for MinIO and most S3-compatible services. */
   forcePathStyle?: boolean;
-  /** Base URL originals are served from directly, if any. */
+  /**
+   * Base URL the bucket's `assets/` keys are served from directly, if any; never `private/`.
+   * Asset URLs then skip the publish and availability checks.
+   */
   publicUrl?: string;
 }
 
@@ -42,6 +48,8 @@ export interface SpaceAssetSettings {
   allowedMimeTypes?: string[];
   /** Bytes. */
   maxFileSize?: number;
+  /** Keeps the EXIF, XMP and IPTC of uploaded images, location included; dropped by default. */
+  keepMetadata?: boolean;
 }
 
 export interface MediaConfig {

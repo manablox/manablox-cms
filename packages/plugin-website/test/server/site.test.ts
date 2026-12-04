@@ -583,6 +583,29 @@ describe('site media', () => {
     expect(served.headers.get('cache-control')).toContain('public');
   });
 
+  it('SEC-P1-2 serves an original sandboxed, an SVG as a download', async () => {
+    const mark = await runtime.media.upload({
+      spaceId,
+      filename: 'mark.svg',
+      mimeType: 'image/svg+xml',
+      body: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+    });
+    const current = await websiteOf(runtime).designs.get(spaceId, 'site', 'default');
+    const row = await websiteOf(runtime).designs.saveDraft(spaceId, {
+      kind: 'site',
+      key: 'default',
+      draft: { ...(current.data as object), logo: { assetId: mark.id } },
+      expectedVersion: current.design?.version ?? 0,
+    });
+    await websiteOf(runtime).designs.publish(spaceId, row.id);
+
+    const served = await get(`http://site.test/media/${mark.id}/original`);
+    expect(served.status).toBe(200);
+    expect(served.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'");
+    expect(served.headers.get('content-disposition')).toMatch(/^attachment; filename=/);
+    expect(served.headers.get('x-content-type-options')).toBe('nosniff');
+  });
+
   it('serves other assets of the space privately behind a share cookie', async () => {
     const draftOnly = await upload(spaceId, 'draft-asset');
     const { token } = await websiteOf(runtime).designs.createShareLink(spaceId, {});

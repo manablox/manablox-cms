@@ -1,3 +1,4 @@
+import { ManabloxError } from '@manablox/core';
 import type { AssetRow, ContentRow } from '@manablox/db';
 import {
   PUBLIC_LIST_DEFAULT_LIMIT,
@@ -31,6 +32,21 @@ export function defineRoot(
     }),
   });
 
+  /**
+   * The space a root field reads: the request's, which a differing `spaceId` argument cannot
+   * change; without one, the argument's where the host allows `anySpace`.
+   */
+  const spaceOf = (ctx: GraphQLContext, named: string | null | undefined): string | null => {
+    if (pinnedSpace) return ctx.spaceId;
+    if (ctx.spaceId) {
+      if (named && named !== ctx.spaceId) {
+        throw ManabloxError.badRequest('graphql.spaceMismatch', { spaceId: named });
+      }
+      return ctx.spaceId;
+    }
+    return ctx.anySpace ? (named ?? null) : null;
+  };
+
   const listArgs = builder.args((t) => ({
     type: t.string(),
     spaceId: t.string(),
@@ -47,7 +63,7 @@ export function defineRoot(
     ctx: GraphQLContext,
     args: PublicListArgs & { spaceId?: string | null | undefined },
   ) => {
-    const spaceId = pinnedSpace ? ctx.spaceId : (args.spaceId ?? ctx.spaceId);
+    const spaceId = spaceOf(ctx, args.spaceId);
     return spaceId ? ctx.reader.list(spaceId, args) : null;
   };
 
@@ -78,7 +94,7 @@ export function defineRoot(
           spaceId: t.arg.string(),
         },
         resolve: (_root, args, ctx) => {
-          const spaceId = pinnedSpace ? ctx.spaceId : (args.spaceId ?? ctx.spaceId);
+          const spaceId = spaceOf(ctx, args.spaceId);
           return spaceId ? ctx.reader.byPermalink(spaceId, args.permalink, args.locale) : null;
         },
       }),
@@ -113,7 +129,7 @@ export function defineRoot(
           locale: t.arg.string(),
         },
         resolve: (_root, args, ctx) => {
-          const spaceId = pinnedSpace ? ctx.spaceId : (args.spaceId ?? ctx.spaceId);
+          const spaceId = spaceOf(ctx, args.spaceId);
           return spaceId ? ctx.reader.menu(spaceId, args.name, args.locale) : null;
         },
       }),
@@ -123,7 +139,7 @@ export function defineRoot(
         type: [redirectRef],
         args: { spaceId: t.arg.string(), locale: t.arg.string() },
         resolve: (_root, args, ctx) => {
-          const spaceId = pinnedSpace ? ctx.spaceId : (args.spaceId ?? ctx.spaceId);
+          const spaceId = spaceOf(ctx, args.spaceId);
           return spaceId ? ctx.reader.redirects(spaceId, args.locale) : [];
         },
       }),

@@ -385,6 +385,7 @@ describe('the management GraphQL API', () => {
 
   it('reads the environment of the environment header', async () => {
     const staged = await graphql(byPermalink('draft-news'), {
+      'x-api-key': superKey,
       'x-manablox-space': spaceId,
       'x-manablox-environment': 'staging',
     });
@@ -403,7 +404,11 @@ describe('the management GraphQL API', () => {
   it('builds the schema of the environment', async () => {
     const query = '{ contentsPage(type: "promo") { total } }';
     const staged = await json(
-      await graphql(query, { 'x-manablox-space': spaceId, 'x-manablox-environment': 'staging' }),
+      await graphql(query, {
+        'x-api-key': superKey,
+        'x-manablox-space': spaceId,
+        'x-manablox-environment': 'staging',
+      }),
     );
     expect(staged.errors).toBeUndefined();
     expect(staged.data.contentsPage.total).toBe(0);
@@ -415,6 +420,7 @@ describe('the management GraphQL API', () => {
     await setControls({ features: { environments: { enabled: false } } });
     try {
       const refused = await graphql(byPermalink('draft-news'), {
+        'x-api-key': superKey,
         'x-manablox-space': spaceId,
         'x-manablox-environment': 'staging',
       });

@@ -14,7 +14,12 @@ import {
   type NotificationPreferences,
   resolveNotificationPreferences,
 } from '@manablox/core';
-import { currentActor, type Manablox } from '@manablox/core/node';
+import {
+  assertAllowedUrl,
+  currentActor,
+  type HostPolicy,
+  type Manablox,
+} from '@manablox/core/node';
 import type {
   NotificationFilter,
   NotificationRow,
@@ -35,6 +40,8 @@ export interface NotificationChannels {
   pusher?: Pusher | null | undefined;
   /** Admin base URL for links. */
   adminUrl?: string | undefined;
+  /** Which push endpoints are allowed; `config.net` by default. Swapped in tests. */
+  net?: HostPolicy | undefined;
 }
 
 /** One thing to tell some people. */
@@ -212,9 +219,16 @@ export class NotificationService {
     if (!isPushConfigured(this.manablox.config.push)) {
       throw ManabloxError.badRequest('push.notConfigured');
     }
-    if (!/^https:\/\//.test(subscription.endpoint)) {
+    if (!/^https:\/\//.test(subscription.endpoint) || !URL.canParse(subscription.endpoint)) {
       throw ManabloxError.badRequest('push.subscriptionInvalid');
     }
+    // Push services are public, so `allowHosts` does not apply; delivery checks again at
+    // connect time.
+    const net: HostPolicy = this.channels.net ?? this.manablox.config.net;
+    await assertAllowedUrl(new URL(subscription.endpoint), {
+      allowPrivateNetwork: net.allowPrivateNetwork,
+      ...(net.resolve ? { resolve: net.resolve } : {}),
+    });
     return this.repos.pushSubscriptions.upsert({ userId, ...subscription, userAgent });
   }
 

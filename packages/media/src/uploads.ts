@@ -12,7 +12,7 @@ import {
   type UploadRules,
   uploadTypeAllowed,
 } from './limits.js';
-import { detectMimeType, IMAGE_FORMATS, probeImage } from './transform.js';
+import { detectMimeType, IMAGE_FORMATS, probeImage, withoutMetadata } from './transform.js';
 import type { DeriveJob, UploadInput } from './types.js';
 import { VariantRenderer } from './variants.js';
 
@@ -133,10 +133,19 @@ export class AssetUploads {
       increment: source.size,
     });
 
-    const key = buildStorageKey(input.spaceId, filename);
-    await this.ctx.storage.put(key, source.open(), { contentType: detected });
+    // Without the photo's location and camera details, unless the space keeps them.
+    const space = await this.ctx.repos.spaces.findById(input.spaceId);
+    const rewritten = readSpaceAssetSettings(space?.settings)?.keepMetadata
+      ? null
+      : await withoutMetadata(source.image, detected).catch((err: unknown) => {
+          this.ctx.logger?.warn({ err, filename }, 'image metadata not removed');
+          return null;
+        });
 
-    const dimensions = await probeImage(source.image, detected);
+    const key = buildStorageKey(input.spaceId, filename, detected);
+    await this.ctx.storage.put(key, rewritten ?? source.open(), { contentType: detected });
+
+    const dimensions = await probeImage(rewritten ?? source.image, detected);
 
     return this.ctx.repos.assets.create({
       spaceId: input.spaceId,
@@ -145,7 +154,7 @@ export class AssetUploads {
       filename: key.split('/').pop() ?? filename,
       name: filename.replace(/\.[^.]+$/, ''),
       mimeType: detected,
-      size: source.size,
+      size: rewritten?.byteLength ?? source.size,
       width: dimensions?.width ?? null,
       height: dimensions?.height ?? null,
       checksum: source.checksum,

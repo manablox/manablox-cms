@@ -89,26 +89,32 @@ describe('local driver', () => {
 describe('storage keys', () => {
   const at = new Date('2026-09-04T00:00:00Z');
 
-  it('partitions by space, year and month', () => {
-    const key = buildStorageKey('space-1', 'Photo.JPG', at);
-    expect(key).toMatch(/^space-1\/2026\/09\/photo-[a-z0-9]{6}\.jpg$/);
+  it('M13 partitions assets by space, year and month under assets/', () => {
+    const key = buildStorageKey('space-1', 'Photo.JPG', 'image/jpeg', at);
+    expect(key).toMatch(/^assets\/space-1\/2026\/09\/photo-[0-9a-f]{16}\.jpg$/);
+  });
+
+  it('M13 takes the extension from the checked type, not the filename', () => {
+    expect(buildStorageKey('s', 'evil.html', 'image/png', at)).toMatch(/-[0-9a-f]{16}\.png$/);
+    expect(buildStorageKey('s', 'page.svg', 'text/plain', at)).toMatch(/\/page-[0-9a-f]{16}\.txt$/);
+    expect(buildStorageKey('s', 'data.bin', 'application/x-unknown', at)).toMatch(
+      /\/data-[0-9a-f]{16}$/,
+    );
   });
 
   /** Keys stay collision-free without touching the filesystem. */
   it('never collides for the same filename', () => {
-    const keys = new Set(Array.from({ length: 500 }, () => buildStorageKey('s', 'same.png', at)));
+    const keys = new Set(
+      Array.from({ length: 500 }, () => buildStorageKey('s', 'same.png', 'image/png', at)),
+    );
     expect(keys.size).toBe(500);
   });
 
   it('sanitises names that could escape or confuse the path', () => {
-    expect(buildStorageKey('s', '../../etc/passwd', at)).not.toContain('..');
-    expect(buildStorageKey('s', 'a b/c\\d.png', at)).toMatch(
-      /^s\/2026\/09\/a-b-c-d-[a-z0-9]{6}\.png$/,
+    expect(buildStorageKey('s', '../../etc/passwd', 'text/plain', at)).not.toContain('..');
+    expect(buildStorageKey('s', 'a b/c\\d.png', 'image/png', at)).toMatch(
+      /^assets\/s\/2026\/09\/a-b-c-d-[0-9a-f]{16}\.png$/,
     );
-    expect(buildStorageKey('s', '', at)).toContain('/file-');
-  });
-
-  it('keeps an extensionless filename usable', () => {
-    expect(buildStorageKey('s', 'README', at)).toMatch(/^s\/2026\/09\/readme-[a-z0-9]{6}$/);
+    expect(buildStorageKey('s', '', 'text/plain', at)).toContain('/file-');
   });
 });

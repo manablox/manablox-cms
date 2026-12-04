@@ -32,6 +32,10 @@ beforeAll(async () => {
         },
       },
       adminUrl: 'https://admin.example.com',
+      net: {
+        allowPrivateNetwork: false,
+        resolve: async (host) => (host.startsWith('inside.') ? ['10.0.0.5'] : ['93.184.216.34']),
+      },
     },
   });
   alice = await ctx.repos.users.create({
@@ -269,6 +273,18 @@ describe('push subscriptions', () => {
     expect(
       (await ctx.notifications.subscriptions(alice.id)).map((row) => row.endpoint),
     ).not.toContain('https://push.test/one');
+  });
+
+  it('SEC-P1-6 refuses a push endpoint on a private address', async () => {
+    const keys = { p256dh: 'p', auth: 'a' };
+    const refused = ['https://inside.push.test/x', 'https://127.0.0.1/x', 'https://[::1]/x'];
+    for (const endpoint of refused) {
+      await expect(
+        ctx.notifications.subscribe(alice.id, { endpoint, keys }, null),
+      ).rejects.toMatchObject({ key: 'net.blocked' });
+    }
+    const kept = (await ctx.notifications.subscriptions(alice.id)).map((row) => row.endpoint);
+    expect(kept.filter((endpoint) => refused.includes(endpoint))).toEqual([]);
   });
 });
 

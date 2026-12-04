@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   type AuditAction,
   type AuditActor,
@@ -5,6 +7,7 @@ import {
   ManabloxError,
   stagingIdOf,
 } from '@manablox/core';
+import { inlineScriptHashes } from '@manablox/core/csp';
 import { Hono } from 'hono';
 import { type Runtime, requireManagement } from './bootstrap.js';
 import { errorResponse, notFound } from './errors.js';
@@ -12,12 +15,7 @@ import { firstAccountLock } from './first-account.js';
 import { authGuard } from './middleware/auth-guard.js';
 import { contentSecurityPolicy } from './middleware/csp.js';
 import { stateGate } from './middleware/state-gate.js';
-import {
-  adminPluginRoutes,
-  adminRoutes,
-  inlineScriptHashes,
-  resolveAdminDir,
-} from './routes/admin.js';
+import { adminPluginRoutes, adminRoutes, resolveAdminDir } from './routes/admin.js';
 import { healthRoutes } from './routes/health.js';
 import { mediaRoutes } from './routes/media.js';
 import { realtimeRoutes } from './routes/realtime.js';
@@ -111,7 +109,10 @@ export async function createApp(runtime: Runtime, options: CreateAppOptions = {}
   if (admin && !mode.anonymous) {
     const csp = runtime.manablox.config.server.csp;
     const dir = resolveAdminDir(admin.dir);
-    if (csp.enabled) app.use('/*', contentSecurityPolicy(csp, inlineScriptHashes(dir)));
+    if (csp.enabled) {
+      const hashes = inlineScriptHashes(readFileSync(join(dir, 'index.html'), 'utf8'));
+      app.use('/*', contentSecurityPolicy(csp, hashes));
+    }
     app.route(
       '/',
       adminRoutes(dir, {

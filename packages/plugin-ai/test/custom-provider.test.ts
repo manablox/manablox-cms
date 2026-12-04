@@ -113,6 +113,33 @@ describe('a self-hosted provider', () => {
     expect(result?.body.equals(png)).toBe(true);
   });
 
+  describe('SEC-P1-6 image bytes', () => {
+    const draw = (bytes: Buffer) => {
+      respond({ data: [{ b64_json: bytes.toString('base64') }] });
+      return customProvider.generateImage?.({ ...call({ capabilities: ['image'] }), options: {} });
+    };
+
+    it.each([
+      ['image/png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])],
+      ['image/jpeg', Buffer.from([0xff, 0xd8, 0xff, 0xe0])],
+      ['image/gif', Buffer.from('GIF89a')],
+      ['image/webp', Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBP')])],
+    ])('labels %s by its magic bytes', async (mimeType, bytes) => {
+      expect((await draw(bytes))?.mimeType).toBe(mimeType);
+    });
+
+    it.each([
+      ['markup', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>')],
+      [
+        'a RIFF that is not WebP',
+        Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVE')]),
+      ],
+      ['a lone JPEG marker', Buffer.from([0xff, 0xd8, 0x3c, 0x68])],
+    ])('refuses %s', async (_name, bytes) => {
+      await expect(draw(bytes)).rejects.toMatchObject({ key: 'plugins.ai.response.unusable' });
+    });
+  });
+
   it('names the models the server has when the configured one is missing', async () => {
     respond({ data: [{ id: 'qwen3:8b' }, { id: 'mistral' }] });
     await expect(customProvider.verify(call())).rejects.toMatchObject({

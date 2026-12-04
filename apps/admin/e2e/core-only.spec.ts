@@ -52,6 +52,11 @@ test('the core alone shows no feature plugin and logs no error', async ({ page }
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(message.text());
   });
+  // SEC-P1-7: the prebuilt admin runs under the enforced policy, so a violation lands in
+  // `errors` and fails the test.
+  const document = await page.goto('/');
+  expect(document?.headers()['content-security-policy']).toContain("frame-ancestors 'none'");
+  expect(document?.headers()['content-security-policy-report-only']).toBeUndefined();
   const menu = page.getByRole('navigation').first();
   await expect(menu.getByRole('link', { name: 'Content', exact: true })).toBeVisible();
   for (const name of ['Workflows', 'Webhooks', 'Design']) {

@@ -184,10 +184,12 @@ export class CredentialService {
       (spec?.fields ?? []).filter((field) => field.secret).map((field) => field.name),
     );
     const stored = this.open(row);
-    // Only non-secret fields are returned; secrets show as `hint`.
-    const data = Object.fromEntries(
-      Object.entries(stored).filter(([name]) => !secretFields.has(name)),
-    );
+    // Only non-secret fields are returned; secrets show as `hint`. A free-form credential
+    // declares none, so every value counts as secret and only its name is shown.
+    const data =
+      row.kind === 'custom'
+        ? Object.fromEntries(Object.keys(stored).map((name) => [name, '']))
+        : Object.fromEntries(Object.entries(stored).filter(([name]) => !secretFields.has(name)));
     return {
       id: row.id,
       name: row.name,
@@ -260,9 +262,13 @@ export class CredentialService {
         problems.push({ key: 'mail.invalidUrl', path: ['data', 'url'] });
       }
     }
-    // Free-form credentials keep every given value.
+    // Free-form credentials keep the names given: a value sent empty is the stored one, since
+    // the admin is shown names only; a name left out is dropped.
     if (input.kind === 'custom') {
-      for (const [key, value] of Object.entries(input.data)) if (value) data[key] = value;
+      for (const [key, value] of Object.entries(input.data)) {
+        const kept = value || stored[key];
+        if (kept) data[key] = kept;
+      }
     }
 
     const slug = slugify(input.slug?.trim() || name);

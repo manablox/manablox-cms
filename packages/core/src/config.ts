@@ -365,7 +365,7 @@ function resolveServer(config: ManabloxConfig, plugins: readonly ManabloxPlugin[
     admin: resolveAdmin(config.server?.admin),
     csp: {
       enabled: config.server?.csp?.enabled ?? true,
-      reportOnly: config.server?.csp?.reportOnly ?? true,
+      reportOnly: config.server?.csp?.reportOnly ?? false,
       frameSrc: frameSources(
         config.server?.csp?.frameSrc,
         plugins.flatMap((plugin) => plugin.admin?.frameOrigins ?? []),

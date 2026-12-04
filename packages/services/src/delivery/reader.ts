@@ -14,7 +14,7 @@ import {
   redirectsCacheTag,
 } from '@manablox/core';
 import type { Manablox } from '@manablox/core/node';
-import type { AssetRow, ContentRow, Paginated, Repositories } from '@manablox/db';
+import type { AssetRow, ContentFilter, ContentRow, Paginated, Repositories } from '@manablox/db';
 import DataLoader from 'dataloader';
 import { applyReadPermissions, readRestrictedFields } from '../content/permissions.js';
 import { hasReadHooks, runBeforeList, runReadHooks } from '../content/read-hooks.js';
@@ -34,6 +34,11 @@ export interface DeliveryReaderOptions {
   scope?: ResolvedScope | null | undefined;
   /** Reads the published projection; `false` is preview. */
   published: boolean;
+  /**
+   * The production content types a principal's grants cover; documents of others stay
+   * hidden. A type of another environment counts by its name. Absent or `null`: every type.
+   */
+  grantedTypeIds?: readonly string[] | null | undefined;
   /** Present only where a response cache is mounted. */
   touched?: TouchedIds | undefined;
 }
@@ -69,6 +74,7 @@ export class DeliveryReader {
   private readonly repos: Repositories;
   private readonly loaders: Loaders;
   private readonly menus: MenuService | undefined;
+  private readonly grantedTypes: ReadonlySet<string> | null;
   private readonly raw: Loaders['content'];
   private readonly contentById: DataLoader<string, ContentRow | null>;
   private readonly childrenOf = new Map<string, Promise<ContentRow[]>>();
@@ -83,6 +89,7 @@ export class DeliveryReader {
     this.scope = options.scope ?? null;
     this.published = options.published;
     this.touched = options.touched;
+    this.grantedTypes = options.grantedTypeIds ? new Set(options.grantedTypeIds) : null;
 
     this.raw = this.published ? this.loaders.publishedContent : this.loaders.content;
     this.contentById = new DataLoader(async (ids) => {
@@ -117,11 +124,14 @@ export class DeliveryReader {
       scope: this.scopeFor(spaceId),
       locale,
     });
-    const allowed = await this.beforeList(spaceId, {
-      kind: 'list',
-      typeIds: [...(query.typeIds ?? [])],
-      locale,
-    });
+    const filter = this.granting(query.filter, spaceId);
+    const allowed =
+      filter !== null &&
+      (await this.beforeList(spaceId, {
+        kind: 'list',
+        typeIds: [...(query.typeIds ?? [])],
+        locale,
+      }));
     if (!allowed) {
       return {
         items: [],
@@ -131,7 +141,7 @@ export class DeliveryReader {
       };
     }
     const page = await this.repos.content.page(
-      query.filter,
+      filter,
       query.pagination,
       query.sorts,
       this.published,
@@ -416,14 +426,36 @@ export class DeliveryReader {
     }
   }
 
-  /** Rows of ready spaces, through the read hooks, with the fields an anonymous reader may see. */
+  /** Whether the grants cover a type; a type of another environment counts by its name. */
+  private isGranted(typeId: string): boolean {
+    return (
+      !this.grantedTypes || this.grantedTypes.has(this.manablox.contentTypes.grantTypeId(typeId))
+    );
+  }
+
+  /** A list filter narrowed to the granted types; `null` when that leaves none. */
+  private granting(filter: ContentFilter, spaceId: string): ContentFilter | null {
+    if (!this.grantedTypes) return filter;
+    const typeIds = (
+      filter.typeIds ??
+      this.manablox.contentTypes.forSpace(this.scopeFor(spaceId) ?? spaceId).map((type) => type.id)
+    ).filter((typeId) => this.isGranted(typeId));
+    return typeIds.length ? { ...filter, typeIds } : null;
+  }
+
+  /**
+   * Rows of ready spaces and granted types, through the read hooks, with the fields an
+   * anonymous reader may see.
+   */
   private async read(
     loaded: ContentRow[],
     spaceId: string | null = this.spaceId,
     list = false,
   ): Promise<ContentRow[]> {
     if (loaded.length === 0) return loaded;
-    const rows = await this.fromReadySpaces(loaded);
+    const rows = await this.fromReadySpaces(
+      this.grantedTypes ? loaded.filter((row) => this.isGranted(row.typeId)) : loaded,
+    );
     if (rows.length === 0) return rows;
     const hooked = hasReadHooks(this.manablox, list)
       ? await runReadHooks(

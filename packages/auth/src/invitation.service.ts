@@ -15,7 +15,8 @@ import type {
   TransactionRepositories,
 } from '@manablox/db';
 import type { AuthMailSender } from './mail-sender.js';
-import { can, isSuperadmin, type Principal } from './rbac.js';
+import { assertMayGrant, can, isSuperadmin, type Principal } from './rbac.js';
+import { roleGrants } from './role-grants.js';
 import type { UserService } from './user.service.js';
 
 /** Admin route that takes `?token=`. */
@@ -270,12 +271,14 @@ export class InvitationService {
           'validation.failed',
         );
       }
-      if (!(await this.roleExists(grant.spaceId, grant.role))) {
+      const role = await roleGrants(this.repos, grant.spaceId, grant.role);
+      if (!role) {
         throw ManabloxError.validation(
           [{ key: 'invitation.role.unknown', path: ['grants', index, 'role'] }],
           'validation.failed',
         );
       }
+      assertMayGrant(principal, grant.spaceId, role);
       if (!isBuiltInRole(grant.role)) {
         await this.manablox.controls.assertFeature(grant.spaceId, 'customRoles');
       }
@@ -311,15 +314,10 @@ export class InvitationService {
     const live: InvitationGrant[] = [];
     for (const grant of grants) {
       if (!(await this.repos.spaces.findById(grant.spaceId))) continue;
-      if (!(await this.roleExists(grant.spaceId, grant.role))) continue;
+      if (!(await roleGrants(this.repos, grant.spaceId, grant.role))) continue;
       live.push(grant);
     }
     return live;
-  }
-
-  private async roleExists(spaceId: string, role: string): Promise<boolean> {
-    if (isBuiltInRole(role)) return true;
-    return (await this.repos.roles.findByMachineName(spaceId, role)) !== null;
   }
 
   /** The pending invitation behind a token. */

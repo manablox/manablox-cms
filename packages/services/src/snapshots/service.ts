@@ -45,7 +45,7 @@ export interface SnapshotTickReport {
 }
 
 /**
- * Space snapshots: an export without asset bytes under `snapshots/<spaceId>/`, a manifest
+ * Space snapshots: an export without asset bytes under `private/snapshots/<spaceId>/`, a manifest
  * beside it, a schedule, pruning, restores, and deleted asset files kept for those restores.
  */
 export class SnapshotService {

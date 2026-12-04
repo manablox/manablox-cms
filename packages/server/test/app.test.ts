@@ -48,7 +48,9 @@ describe('scopes', () => {
 
     // Still served.
     expect((await get(app, '/media/missing/original')).status).toBe(404);
-    expect((await graphql(app, '{ __typename }')).status).toBe(200);
+    expect((await graphql(app, '{ __typename }', { 'x-manablox-space': ids.space })).status).toBe(
+      200,
+    );
   });
 
   it('mounts the management surface under the management preset', async () => {
@@ -98,10 +100,18 @@ describe('public mode', () => {
     expect(body.errors?.[0]?.message).toMatch(/Unknown argument "spaceId"/);
   });
 
-  it('still honours the spaceId argument on the management instance', async () => {
+  it('SEC-P1-1 lets no spaceId argument leave the space header on the management instance', async () => {
     const { app, calls } = await build({});
-    await graphql(app, `{ contentsPage(spaceId: "${ids.otherSpace}") { items { id } } }`);
-    expect(calls.listFilters[0]?.spaceId).toBe(ids.otherSpace);
+    const query = `{ contentsPage(spaceId: "${ids.otherSpace}") { items { id } } }`;
+    // Without a header only an instance superadmin names spaces; the stub has no principal.
+    expect((await graphql(app, query)).status).toBe(400);
+    const crossed = (await (
+      await graphql(app, query, { 'x-manablox-space': ids.space })
+    ).json()) as {
+      errors?: { extensions?: { key?: string } }[];
+    };
+    expect(crossed.errors?.[0]?.extensions?.key).toBe('graphql.spaceMismatch');
+    expect(calls.listFilters).toHaveLength(0);
   });
 
   it('scopes lookups by id to the pinned space', async () => {
@@ -132,13 +142,14 @@ describe('public mode', () => {
 
   it('reads drafts only on the management instance, and only when authenticated', async () => {
     const { app, calls } = await build({});
-    await graphql(app, '{ contentsPage { items { id } } }', {
+    const response = await graphql(app, '{ contentsPage { items { id } } }', {
       'x-manablox-preview': '1',
       'x-manablox-space': ids.space,
     });
     expect(calls.principalLookups).toBeGreaterThan(0);
     // The stub principal is null, so preview is refused.
-    expect(calls.listFilters[0]?.spaceId).toBe(ids.space);
+    expect(response.status).toBe(401);
+    expect(calls.listFilters).toHaveLength(0);
   });
 
   it('disables introspection', async () => {

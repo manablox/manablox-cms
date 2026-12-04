@@ -27,6 +27,20 @@ export function isSafeHref(href: string): boolean {
   return /^(https?:|mailto:|tel:|\/|#)/i.test(href.trim());
 }
 
+/** An absolute http(s) URL: what a space, a provider or a framed page may point at. */
+export function isHttpUrl(url: string): boolean {
+  if (!URL.canParse(url)) return false;
+  const { protocol } = new URL(url);
+  return protocol === 'http:' || protocol === 'https:';
+}
+
+/** `value` trimmed when it is an absolute http(s) URL, else `null`: for an `href` or a frame. */
+export function httpHref(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const url = value.trim();
+  return isHttpUrl(url) ? url : null;
+}
+
 /** Prefixes `https://` when the address has no scheme. */
 export function normalizeExternalUrl(url: string): string {
   const trimmed = url.trim();

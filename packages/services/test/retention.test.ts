@@ -180,7 +180,7 @@ describe('audit log', () => {
       expect(puts).toHaveLength(2);
       expect(puts[0]?.key).toMatch(
         new RegExp(
-          `^audit-exports/${spaceId}/\\d{4}-\\d\\d-\\d\\dT\\d{6}\\.\\d{3}Z-.+\\.ndjson\\.gz$`,
+          `^private/audit-exports/${spaceId}/\\d{4}-\\d\\d-\\d\\dT\\d{6}\\.\\d{3}Z-.+\\.ndjson\\.gz$`,
         ),
       );
       expect(puts[0]?.contentType).toBe('application/gzip');

@@ -3,6 +3,7 @@ import Icon from '@manablox/admin-sdk/components/Icon.vue';
 import FormField from '@manablox/admin-sdk/components/ui/FormField.vue';
 import MimeTypePicker from '@manablox/admin-sdk/components/ui/MimeTypePicker.vue';
 import SaveButton from '@manablox/admin-sdk/components/ui/SaveButton.vue';
+import Switch from '@manablox/admin-sdk/components/ui/Switch.vue';
 import TextField from '@manablox/admin-sdk/components/ui/TextField.vue';
 import { useDraftForm } from '@manablox/admin-sdk/composables/useDraftForm';
 import { useAssetLimits } from '@manablox/admin-sdk/features/assets/queries';
@@ -18,8 +19,9 @@ const { data: limits } = useAssetLimits(() => props.space.id);
 
 const picked = ref<string[]>([]);
 const maxMb = ref<number | null>(null);
+const keepMetadata = ref(false);
 const pristine = ref('');
-const editor = useDraftForm<{ picked: string[]; maxMb: number | null }>();
+const editor = useDraftForm<{ picked: string[]; maxMb: number | null; keepMetadata: boolean }>();
 const { saving } = editor;
 
 const toMb = (bytes: number) => Math.round((bytes / 1024 / 1024) * 10) / 10;
@@ -30,7 +32,11 @@ const instanceMaxMb = computed(() =>
 );
 
 const state = computed(() =>
-  JSON.stringify({ picked: [...picked.value].sort(), maxMb: maxMb.value }),
+  JSON.stringify({
+    picked: [...picked.value].sort(),
+    maxMb: maxMb.value,
+    keepMetadata: keepMetadata.value,
+  }),
 );
 const isDirty = computed(() => state.value !== pristine.value);
 
@@ -39,9 +45,12 @@ watch(
   [() => props.space.settings, instanceTypes],
   ([settings, instance]) => {
     const own =
-      (settings?.assets as { allowedMimeTypes?: string[]; maxFileSize?: number } | undefined) ?? {};
+      (settings?.assets as
+        | { allowedMimeTypes?: string[]; maxFileSize?: number; keepMetadata?: boolean }
+        | undefined) ?? {};
     picked.value = [...(own.allowedMimeTypes ?? instance)];
     maxMb.value = own.maxFileSize ? Math.round((own.maxFileSize / 1024 / 1024) * 10) / 10 : null;
+    keepMetadata.value = own.keepMetadata === true;
     pristine.value = state.value;
   },
   { immediate: true },
@@ -82,6 +91,7 @@ async function save() {
       // Unnarrowed is stored as empty, so the space follows the instance.
       allowedMimeTypes: sameAsInstance.value ? [] : [...picked.value],
       maxFileSize: maxMb.value ? Math.round(maxMb.value * 1024 * 1024) : null,
+      keepMetadata: keepMetadata.value,
     });
     pristine.value = state.value;
     toast.success('Upload limits saved');
@@ -104,7 +114,8 @@ async function save() {
           <template v-else>the list is now this space's own.</template>
         </template>
         <template v-else>The instance allows any type. Pick some to narrow it, or pick nothing to keep it open.</template>
-        A family such as <code class="font-mono">image/</code> takes every type in it.
+        A family such as <code class="font-mono">image/</code> takes every type in it. HTML, XML,
+        JavaScript and CSS need their exact type: a family never takes them.
       </p>
     </FormField>
 
@@ -118,6 +129,11 @@ async function save() {
       :placeholder="instanceMaxMb ? `${instanceMaxMb} (the instance's limit)` : ''"
       :hint="instanceMaxMb ? `Empty follows the instance (${instanceMaxMb} MB).` : 'Empty follows the instance.'"
     />
+
+    <Switch v-model="keepMetadata">
+      Keep photo metadata
+      <span class="block mb-meta">Uploaded JPEG, PNG, WebP and TIFF images keep their EXIF, XMP and IPTC data, the location where a photo was taken included. Off, it is removed and the image turned upright.</span>
+    </Switch>
 
     <p class="mb-hint break-words">Uploads currently accept: {{ preview }}.</p>
     <p v-for="message in editor.otherErrors([])" :key="message" class="mb-error">{{ message }}</p>

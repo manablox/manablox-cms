@@ -15,7 +15,6 @@ export {
   type AdminPluginBundle,
   type AdminRoutesOptions,
   adminRoutes,
-  inlineScriptHashes,
   resolveAdminDir,
 } from './routes/admin.js';
 export { healthRoutes } from './routes/health.js';

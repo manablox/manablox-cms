@@ -29,6 +29,8 @@ import {
   managementServices,
   type RuntimeBase,
 } from './runtime-services.js';
+import { clearScriptSpaceUrls } from './space-urls.js';
+import { movePrivateObjects } from './storage-layout.js';
 
 export type { ManagementServices } from './runtime-services.js';
 
@@ -192,6 +194,9 @@ async function startManagement(
   started: { eventDelivery: ControlEventDelivery | null; pluginSchedule: JobSchedule },
 ): Promise<void> {
   const { manablox, jobs } = base;
+  // Before scheduled work reads or writes snapshots, trash or audit exports.
+  await movePrivateObjects(base);
+  await clearScriptSpaceUrls(base);
   if (manablox.config.server.scopes.includes('auth')) await announceSetup(base);
   managed.schedule.start();
   const { 'controls:deliverEvents': deliverEvery, ...maintenance } = MAINTENANCE_SCHEDULE;

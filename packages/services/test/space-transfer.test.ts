@@ -12,7 +12,8 @@ import { TEST_TYPES } from './helpers/types.js';
 let ctx: ServiceContext;
 const storage = memoryStorage();
 /** Keys left in the import staging area. */
-const staged = () => [...storage.objects.keys()].filter((key) => key.startsWith('imports/'));
+const staged = () =>
+  [...storage.objects.keys()].filter((key) => key.startsWith('private/imports/'));
 
 /** A note a plugin keeps per space, pointing at a credential. */
 interface Note {
@@ -629,6 +630,20 @@ describe('space transfer', () => {
     expect(storage.objects.get(key)?.toString()).toBe('bytes');
     expect(storage.objects.has('stray/file.txt')).toBe(false);
     expect(staged()).toEqual([]);
+  });
+
+  it('M13 refuses an asset that points into private storage', async () => {
+    const copy = asCopy(await ctx.spaces.export(ctx.spaceId, { sections: ['assets'] }), 'planted');
+    const [asset] = copy.assets ?? [];
+    if (!asset) throw new Error('no asset exported');
+    for (const key of [`private/snapshots/${ctx.spaceId}/x.json.gz`, 'private/trash/x.json']) {
+      const planted = { ...copy, assets: [{ ...asset, key }] };
+      await expect(ctx.spaces.import(planted, ownerId)).rejects.toMatchObject({
+        key: 'space.import.assetsRefused',
+        details: [expect.objectContaining({ key: 'asset.key.private', path: ['assets', 0] })],
+      });
+    }
+    expect(await ctx.repos.spaces.findById(copy.space.id)).toBeNull();
   });
 
   it('keeps a space that fails midway as failed and hidden; resume finishes it like a clean import', async () => {

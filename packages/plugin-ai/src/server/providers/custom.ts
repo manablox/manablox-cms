@@ -193,9 +193,23 @@ export const customProvider: AiProviderClient = {
   },
 };
 
-/** Detects the image type from magic bytes. */
+/** Image signatures, as `@manablox/media` sniffs uploads. */
+const IMAGE_SIGNATURES: ReadonlyArray<[mimeType: string, magic: readonly number[]]> = [
+  ['image/png', [0x89, 0x50, 0x4e, 0x47]],
+  ['image/jpeg', [0xff, 0xd8, 0xff]],
+  ['image/gif', [0x47, 0x49, 0x46, 0x38]],
+];
+
+/** The image type by magic bytes; anything else is refused, never labelled an image. */
 function sniffImage(bytes: Buffer): string {
-  if (bytes[0] === 0xff && bytes[1] === 0xd8) return 'image/jpeg';
-  if (bytes.subarray(0, 4).toString('ascii') === 'RIFF') return 'image/webp';
-  return 'image/png';
+  for (const [mimeType, magic] of IMAGE_SIGNATURES) {
+    if (magic.every((byte, index) => bytes[index] === byte)) return mimeType;
+  }
+  if (
+    bytes.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    bytes.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+  throw ManabloxError.badRequest('plugins.ai.response.unusable', { reason: 'notImage' });
 }

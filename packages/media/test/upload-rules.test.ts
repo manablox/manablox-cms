@@ -222,3 +222,49 @@ describe('staged uploads', () => {
     }
   });
 });
+
+describe('L1 image metadata', () => {
+  /** A 40 x 20 JPEG shot sideways, with a copyright and a GPS tag. */
+  const photo = () =>
+    sharp({ create: { width: 40, height: 20, channels: 3, background: '#36c' } })
+      .withMetadata({ orientation: 6 })
+      .withExifMerge({ IFD0: { Copyright: 'Photographer' }, IFD3: { GPSLatitudeRef: 'N' } })
+      .jpeg()
+      .toBuffer();
+
+  const stored = async (put: ReturnType<typeof service>['put']) => {
+    const body = put.mock.calls[0]?.[1];
+    if (!Buffer.isBuffer(body)) throw new Error('stored a stream');
+    return body;
+  };
+
+  it('drops EXIF, GPS included, and turns the image upright', async () => {
+    const { media, put } = service();
+    const asset = await media.upload({
+      spaceId: SPACE,
+      filename: 'beach.jpg',
+      mimeType: 'image/jpeg',
+      body: await photo(),
+    });
+    const body = await stored(put);
+    const meta = await sharp(body).metadata();
+    expect(meta.exif).toBeUndefined();
+    expect(meta.orientation ?? 1).toBe(1);
+    expect({ width: meta.width, height: meta.height }).toEqual({ width: 20, height: 40 });
+    expect(asset).toMatchObject({ width: 20, height: 40, size: body.byteLength });
+  });
+
+  it('keeps an image without metadata as sent', async () => {
+    const { media, put } = service();
+    const body = await png(41);
+    await media.upload({ spaceId: SPACE, filename: 'plain.png', mimeType: 'image/png', body });
+    expect(await stored(put)).toBe(body);
+  });
+
+  it('keeps the metadata where the space asks for it', async () => {
+    const { media, put } = service({ space: { assets: { keepMetadata: true } } });
+    const body = await photo();
+    await media.upload({ spaceId: SPACE, filename: 'beach.jpg', mimeType: 'image/jpeg', body });
+    expect(await stored(put)).toBe(body);
+  });
+});

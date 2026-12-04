@@ -69,12 +69,16 @@ describe('env readers', () => {
     ).toEqual({ path: '/data/uploads', publicUrl: 'https://files.example.com' });
   });
 
-  it('admits media, text, PDF, office documents and web fonts by default', () => {
+  it('admits media, plain text, PDF, office documents and web fonts by default', () => {
     const { allowedMimeTypes = [] } = storageConfigFromEnv({});
-    for (const family of ['image/', 'video/', 'audio/', 'text/']) {
+    for (const family of ['image/', 'video/', 'audio/']) {
       expect(allowedMimeTypes).toContain(family);
     }
+    expect(allowedMimeTypes).not.toContain('text/');
     for (const type of [
+      'text/plain',
+      'text/csv',
+      'text/markdown',
       'application/pdf',
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       'application/vnd.ms-excel',

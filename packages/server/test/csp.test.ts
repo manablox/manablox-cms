@@ -19,7 +19,7 @@ describe('admin content security policy', () => {
     const value = policy(base);
     expect(value).toContain("script-src 'self'");
     expect(value).toContain("object-src 'none'");
-    expect(value).toContain("base-uri 'self'");
+    expect(value).toContain("base-uri 'none'");
     expect(value).toContain("form-action 'self'");
     // Nothing should be able to frame the admin and drive it from outside.
     expect(value).toContain("frame-ancestors 'none'");
@@ -75,17 +75,18 @@ describe('the header on the admin document', () => {
     return app.request(new Request('http://admin.test/', { headers: { accept: 'text/html' } }));
   };
 
-  it('is report-only until an operator enforces it', async () => {
+  it('SEC-P1-7 enforces the policy by default', async () => {
     const res = await load();
     expect(res.status).toBe(200);
-    expect(res.headers.get('content-security-policy-report-only')).toContain("script-src 'self'");
-    expect(res.headers.get('content-security-policy')).toBeNull();
+    expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    expect(res.headers.get('content-security-policy')).toContain("base-uri 'none'");
+    expect(res.headers.get('content-security-policy-report-only')).toBeNull();
   });
 
-  it('enforces once told to', async () => {
-    const res = await load({ reportOnly: false });
-    expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
-    expect(res.headers.get('content-security-policy-report-only')).toBeNull();
+  it('only reports when an operator asks for that', async () => {
+    const res = await load({ reportOnly: true });
+    expect(res.headers.get('content-security-policy-report-only')).toContain("script-src 'self'");
+    expect(res.headers.get('content-security-policy')).toBeNull();
   });
 
   it('sends nothing when it is turned off', async () => {
@@ -99,6 +100,7 @@ describe('the header on the admin document', () => {
     await initialised(runtime);
     const app = await createApp(runtime);
     const res = await app.request(new Request('http://admin.test/healthz'));
+    expect(res.headers.get('content-security-policy')).toBeNull();
     expect(res.headers.get('content-security-policy-report-only')).toBeNull();
   });
 });

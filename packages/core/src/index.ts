@@ -50,6 +50,7 @@ export * from './signature.js';
 export * from './space-import.js';
 export * from './space-templates.js';
 export * from './standard-schema.js';
+export * from './storage-layout.js';
 export * from './system-types.js';
 export * from './template-define.js';
 export * from './time.js';

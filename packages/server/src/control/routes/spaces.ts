@@ -37,7 +37,12 @@ export const spaceRoutes = {
           .regex(/^[a-z][a-z0-9_-]*$/)
           .max(64),
         description: z.string().max(2000).nullable().optional(),
-        url: z.url().nullable().optional().describe('Frontend origin; none for a data-only space.'),
+        url: z
+          .url({ protocol: /^https?$/ })
+          .max(2048)
+          .nullable()
+          .optional()
+          .describe('Frontend origin, http(s); none for a data-only space.'),
         defaultLocale: locale.default('en'),
         locales: z.array(locale).min(1).optional(),
         starter: z

@@ -76,12 +76,12 @@ export interface ServerConfig {
 
 /**
  * The admin's CSP. `frame-src` and `img-src` default to any origin, since spaces and asset
- * buckets can live anywhere; everything else is closed. Report-only by default.
+ * buckets can live anywhere; everything else is closed. Enforced by default.
  */
 export interface CspConfig {
   /** Set false to send no policy at all. */
   enabled?: boolean;
-  /** `Content-Security-Policy-Report-Only` rather than the enforcing header. Defaults to true. */
+  /** `Content-Security-Policy-Report-Only` rather than the enforcing header. Defaults to false. */
   reportOnly?: boolean;
   /** Origins the admin may frame. Defaults to any; plugins' `admin.frameOrigins` join a list. */
   frameSrc?: string[];

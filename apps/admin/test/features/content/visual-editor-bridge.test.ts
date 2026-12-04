@@ -140,6 +140,18 @@ describe('useVisualEditorBridge', () => {
     expect(none.bridge.previewSrc.value).toBe('');
   });
 
+  it('SEC-P1-3 frames no site URL with a script scheme', () => {
+    for (const siteUrl of [
+      'javascript:alert(document.domain)//',
+      'data:text/html,<script>parent.alert(1)</script>',
+      'vbscript:msgbox(1)',
+    ]) {
+      const { bridge } = setup({ siteUrl });
+      expect(bridge.previewSrc.value, siteUrl).toBe('');
+      expect(bridge.previewOrigin.value, siteUrl).toBe('');
+    }
+  });
+
   it('connects on the ready handshake, then sends the document and the highlight', async () => {
     const { bridge, frame, highlighted, ready } = setup();
     await nextTick();
