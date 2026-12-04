@@ -274,7 +274,17 @@ export function isExpectedError(error: unknown): boolean {
 
 /** The issues of a thrown input validation failure (oRPC puts them in `data.issues`). */
 function schemaIssues(error: unknown): readonly StandardSchemaV1.Issue[] | null {
-  const issues = (error as { data?: { issues?: unknown } } | null)?.data?.issues;
+  const failure = error as { data?: { issues?: unknown }; cause?: { issues?: unknown } } | null;
+  const issues = issueList(failure?.data?.issues);
+  if (!issues) return null;
+  // oRPC trims `data.issues` to message and path; its `ValidationError` cause keeps the code
+  // and bounds `issueDetails` passes on. Only alongside `data.issues`, which input validation
+  // sets and output validation does not.
+  const full = issueList(failure?.cause?.issues);
+  return full && full.length === issues.length ? full : issues;
+}
+
+function issueList(issues: unknown): readonly StandardSchemaV1.Issue[] | null {
   if (!Array.isArray(issues) || issues.length === 0) return null;
   return issues.every((issue) => typeof issue?.message === 'string') ? issues : null;
 }

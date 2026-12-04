@@ -22,7 +22,7 @@
     "@astrojs/starlight": "catalog:",
     "@fontsource-variable/bricolage-grotesque": "^5.3.0",
     "@fontsource-variable/manrope": "^5.3.0",
-    "unist-util-visit": "^5.1.0"
+    "unist-util-visit": "^5.2.0"
   },
   "peerDependencies": {
     "astro": "catalog:"

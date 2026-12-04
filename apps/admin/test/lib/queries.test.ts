@@ -99,7 +99,10 @@ describe('audit invalidation on writes', () => {
   });
 
   it('marks the log stale while an audit view observes it, but never the catalogue', () => {
-    const observer = new QueryObserver(queryClient, { queryKey: log, enabled: false });
+    // vue-query's client extends the core one, but its ref-accepting `isMutating` no longer
+    // type-checks as the core signature the observer asks for.
+    const client = queryClient as unknown as ConstructorParameters<typeof QueryObserver>[0];
+    const observer = new QueryObserver(client, { queryKey: log, enabled: false });
     const unsubscribe = observer.subscribe(() => {});
     invalidate.roles('space-1');
     unsubscribe();

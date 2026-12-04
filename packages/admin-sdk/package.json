@@ -38,7 +38,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@iconify/vue": "^5.0.1",
+    "@iconify/vue": "^5.0.5",
     "@manablox/api-rpc": "workspace:*",
     "@manablox/core": "workspace:*",
     "@manablox/public-sdk": "workspace:*",
@@ -52,7 +52,7 @@
     "vue-router": "catalog:"
   },
   "devDependencies": {
-    "@iconify-icons/lucide": "^2.0.5",
+    "@iconify-icons/lucide": "^2.0.39",
     "@manablox/config-typescript": "workspace:*",
     "@manablox/config-vitest": "workspace:*",
     "@types/node": "catalog:",

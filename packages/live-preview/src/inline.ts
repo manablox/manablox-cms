@@ -245,6 +245,7 @@ export function mountInlineEditing(options: InlineEditingOptions): InlineEditing
 
   function post() {
     if (!active) return;
+    // biome-ignore lint/performance/useDomNodeTextContent: innerText keeps the line breaks a contenteditable renders as <br> or blocks; textContent drops them.
     if (active.kind === 'text') send(active, active.element.innerText, active.element.innerHTML);
     else if (active.editor?.changed()) send(active, active.editor.text(), active.editor.html());
   }
@@ -365,6 +366,7 @@ export function mountInlineEditing(options: InlineEditingOptions): InlineEditing
         element,
         key,
         original: element.innerHTML,
+        // biome-ignore lint/performance/useDomNodeTextContent: innerText keeps the line breaks a contenteditable renders as <br> or blocks; textContent drops them.
         originalText: element.innerText,
         posted: false,
       };
@@ -381,6 +383,7 @@ export function mountInlineEditing(options: InlineEditingOptions): InlineEditing
       element,
       key,
       original: element.innerHTML,
+      // biome-ignore lint/performance/useDomNodeTextContent: innerText keeps the line breaks a contenteditable renders as <br> or blocks; textContent drops them.
       originalText: element.innerText,
       posted: false,
       tools: TOOLS.filter((tool) => entry.toolbar.includes(tool.key)),

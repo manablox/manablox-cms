@@ -165,9 +165,10 @@ export const paint = {
 
 /** The `@clack/prompts` implementation. */
 export function clackUi(): Prompter & Reporter {
-  function settle<T>(value: T | symbol): T {
+  // Clack answers with its own `unique symbol` on cancel, which `T | symbol` would infer into `T`.
+  function settle<T>(value: T): Exclude<T, symbol> {
     if (clack.isCancel(value)) throw new Cancelled();
-    return value as T;
+    return value as Exclude<T, symbol>;
   }
 
   return {
