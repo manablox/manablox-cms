@@ -10,7 +10,8 @@ const MESSAGES: Partial<Record<ErrorKey, string>> = {
   'auth.unauthorized': 'You are not signed in.',
   'auth.apiKey.invalid': 'That API key is not valid.',
   'auth.forbidden': 'You do not have permission to do that.',
-  'auth.grant.ownerOnly': 'Only an owner can give, change or remove the owner role.',
+  'auth.grant.ownerOnly':
+    'Only an owner of the space or a superadmin can give, change or remove the owner role.',
   'auth.grant.beyondOwn': 'You can only hand out permissions you hold yourself: {grants}.',
   'auth.superadminRequired': 'Only an instance administrator can do that.',
   'auth.sessionRequired': 'An API key cannot do that; sign in instead.',

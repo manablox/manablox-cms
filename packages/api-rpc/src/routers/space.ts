@@ -1,4 +1,4 @@
-import { actorRoles, assertMayGrant, can, type Principal, roleGrants } from '@manablox/auth';
+import { actorRoles, assertMayGrant, can, isSuperadmin, roleGrants } from '@manablox/auth';
 import { SPACE_BLOCK_IDS, SPACE_TEMPLATE_IDS } from '@manablox/core';
 import {
   applySpaceStarter,
@@ -91,14 +91,19 @@ async function assertMayGrantMember(
   assertMayGrant(context.principal, spaceId, next, current);
 }
 
-/** Spaces whose members the caller may offer elsewhere (`user:write`); `null` for any account. */
-function managedSpaces(principal: Principal | null): string[] | null {
+/**
+ * Spaces whose members the caller may offer elsewhere (`user:write`); `null` for any account,
+ * which only the unrestricted superadmin gets. A restricted superadmin key covers its spaces,
+ * or every space when only its permissions or environments are restricted.
+ */
+async function managedSpaces(context: RpcContext): Promise<string[] | null> {
+  const { principal } = context;
   if (!principal) return [];
-  if (principal.role === 'superadmin' && !principal.allowedSpaceIds) return null;
+  if (isSuperadmin(principal)) return null;
   const spaceIds =
-    principal.role === 'superadmin'
-      ? (principal.allowedSpaceIds ?? [])
-      : Object.keys(principal.spaces);
+    principal.role !== 'superadmin'
+      ? Object.keys(principal.spaces)
+      : (principal.allowedSpaceIds ?? (await context.spaces.list(null)).map((space) => space.id));
   return spaceIds.filter((spaceId) => can(principal, spaceId, 'user:write'));
 }
 
@@ -275,7 +280,7 @@ export const spaceRouter = {
   candidates: scoped('user:write')
     .input(spaceScoped.extend({ search: searchTerm.optional() }))
     .handler(async ({ input, context }) =>
-      context.spaces.candidates(input.spaceId, input.search, managedSpaces(context.principal)),
+      context.spaces.candidates(input.spaceId, input.search, await managedSpaces(context)),
     ),
 
   /** Grants one role to several users. */

@@ -59,8 +59,13 @@ export default defineConfig({
     ...(cacheTtl !== undefined ? { cacheTtl } : {}),
   },
 
-  // The query limits are in `publicApi`.
-  graphql: { path: '/graphql' },
+  // Depth and complexity are in `publicApi`; the size limits apply before either: parsing
+  // stops past this many tokens, and larger request bodies get 413.
+  graphql: {
+    path: '/graphql',
+    maxTokens: envNumber('PUBLIC_GRAPHQL_MAX_TOKENS', 10_000),
+    maxBodyBytes: envNumber('PUBLIC_GRAPHQL_MAX_BODY_BYTES', 100_000),
+  },
 
   // No auth surface is mounted and no secret is stored. MEDIA_SIGNING_SECRET must match the
   // management instance, or the image URLs it signs will not verify here; outside production

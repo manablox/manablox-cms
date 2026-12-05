@@ -103,7 +103,7 @@ services:
       # forwards form submissions with. Both stay empty without designed sites.
       SITE_URL: ${SITE_URL:-}
       SITE_FORMS_SECRET: ${SITE_FORMS_SECRET:-}
-      # Signs the share links the site process checks; share links are off while it is empty.
+      # Signs the share links the site process checks; share links answer 503 while it is empty.
       SITE_SECRET: ${SITE_SECRET:-}
       # Private-network hosts a self-hosted AI provider may reach, as `host` or `host:port`.
       AI_ALLOWED_HOSTS: ${AI_ALLOWED_HOSTS:-}
@@ -185,8 +185,9 @@ services:
       MEDIA_SIGNING_SECRET: ${MEDIA_SIGNING_SECRET:?set MEDIA_SIGNING_SECRET}
       MEDIA_MAX_IMAGE_PIXELS: ${MEDIA_MAX_IMAGE_PIXELS:-}
       MEDIA_RENDER_CONCURRENCY: ${MEDIA_RENDER_CONCURRENCY:-}
-      # Checks share links and signs its password cookies and form tokens.
-      SITE_SECRET: ${SITE_SECRET:?set SITE_SECRET}
+      # Checks share links and signs its password cookies and form tokens. The site does not
+      # start without it; an instance without `--profile site` can leave it empty.
+      SITE_SECRET: ${SITE_SECRET:-}
       PUBLIC_URL: ${SITE_URL:-http://localhost:3003}
       # The admin's origin: the only page allowed to frame the design canvas.
       SITE_EDITOR_ORIGIN: ${SITE_EDITOR_ORIGIN:-}

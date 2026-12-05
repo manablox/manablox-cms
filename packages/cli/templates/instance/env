@@ -73,6 +73,18 @@ PUBLIC_PORT=__PUBLIC_PORT__
 PUBLIC_API_URL=__PUBLIC_API_URL__
 {{/if}}
 {{/if}}
+{{#if docker}}
+
+# --- Client addresses --------------------------------------------------------------------
+# Rate limits and sign-in lockouts count by the visitor's address. Behind a proxy (Caddy,
+# nginx or your own) every request comes from the proxy, so all visitors share one limit
+# until its address or range is named here, comma separated; the processes then take the
+# visitor's address from X-Forwarded-For. A proxy in this compose project connects from the
+# range of its network: `docker network inspect __COMPOSE_NAME___default | grep Subnet`.
+# Behind Cloudflare also set CLIENT_IP_HEADER=cf-connecting-ip.
+# TRUSTED_PROXIES=
+# CLIENT_IP_HEADER=
+{{/if}}
 {{#if local}}
 {{#if sqlite}}
 
@@ -237,5 +249,6 @@ PUSH_VAPID_SUBJECT=mailto:{{#if caddy}}__ACME_EMAIL__{{#else}}admin@__MAIL_HOST_
 LOG_LEVEL=info
 DB_POOL_MAX=10
 # Also read when set: LOG_PRETTY, LOG_FILE, LOG_HTTP_URL and the other LOG_* variables,
-# ALLOWED_MIME_TYPES, {{#if sqlite}}DATABASE_AUTH_TOKEN{{#else}}DATABASE_SSL{{/if}}, CACHE_ENABLED, CACHE_TTL, CACHE_SYNC_INTERVAL, GRAPHQL_MAX_DEPTH{{#if publicApi}},
-# RATE_LIMIT=off (public instance){{/if}}.
+# ALLOWED_MIME_TYPES, {{#if sqlite}}DATABASE_AUTH_TOKEN{{#else}}DATABASE_SSL{{/if}}, CACHE_ENABLED, CACHE_TTL, CACHE_SYNC_INTERVAL, GRAPHQL_MAX_DEPTH, GRAPHQL_MAX_TOKENS, GRAPHQL_MAX_BODY_BYTES{{#if publicApi}},
+# RATE_LIMIT=off (public instance), PUBLIC_GRAPHQL_MAX_DEPTH, PUBLIC_GRAPHQL_MAX_COMPLEXITY,
+# PUBLIC_GRAPHQL_MAX_TOKENS, PUBLIC_GRAPHQL_MAX_BODY_BYTES{{/if}}.

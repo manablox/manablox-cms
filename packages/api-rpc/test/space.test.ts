@@ -488,6 +488,31 @@ describe('SEC-P1-4 handing out space roles', () => {
     expect(all).toHaveBeenCalledWith(spaceId, undefined, null);
   });
 
+  it('E8 offers a restricted superadmin key members of its spaces, never every account', async () => {
+    // Restricted to permissions only: every space, but not as the unrestricted role.
+    const granted = stubContext({ principal: superadmin() });
+    granted.principal!.allowedGrants = ['user:read', 'user:write'];
+    mocks(granted).spaces.list.mockResolvedValue([space(), space({ id: ids.otherSpace })]);
+    const fromAll = vi.spyOn(granted.spaces, 'candidates').mockResolvedValue([]);
+    await invoke(spaceRouter.candidates, { spaceId }, granted);
+    expect(fromAll).toHaveBeenCalledWith(spaceId, undefined, [spaceId, ids.otherSpace]);
+
+    // Restricted to environments only.
+    const staged = stubContext({ principal: superadmin() });
+    staged.principal!.allowedEnvironmentIds = ['production'];
+    mocks(staged).spaces.list.mockResolvedValue([space()]);
+    const fromSpaces = vi.spyOn(staged.spaces, 'candidates').mockResolvedValue([]);
+    await invoke(spaceRouter.candidates, { spaceId }, staged);
+    expect(fromSpaces).toHaveBeenCalledWith(spaceId, undefined, [spaceId]);
+
+    // Restricted to spaces: those, as before.
+    const confined = stubContext({ principal: superadmin() });
+    confined.principal!.allowedSpaceIds = [spaceId];
+    const fromOwn = vi.spyOn(confined.spaces, 'candidates').mockResolvedValue([]);
+    await invoke(spaceRouter.candidates, { spaceId }, confined);
+    expect(fromOwn).toHaveBeenCalledWith(spaceId, undefined, [spaceId]);
+  });
+
   it('lets an owner make, demote and remove owners', async () => {
     const ctx = as('owner');
     const repos = mocks(ctx);

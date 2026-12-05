@@ -41,6 +41,8 @@ describe('manablox create: environment', () => {
         'mediaConfigFromEnv',
         'storageConfigFromEnv',
         'loggingConfigFromEnv',
+        'envTrustedProxies',
+        'envClientIpHeader',
       ].flatMap((name) => envNames(helper(name))),
     ];
     // DATABASE_URL stands in for the public one; the config names its own cache TTL;
@@ -56,6 +58,33 @@ describe('manablox create: environment', () => {
     const passed = `${anchor}${publicService}`;
     for (const name of read.filter((name) => !skipped.includes(name))) {
       expect(passed, name).toMatch(new RegExp(`\\n\\s+${name}:`));
+    }
+  });
+
+  it('SEC-P0-2 lets the public API set its GraphQL size limits', async () => {
+    const files = await render(docker());
+    const publicConfig = file(files, 'manablox.public.config.ts');
+    expect(publicConfig).toContain("maxTokens: envNumber('PUBLIC_GRAPHQL_MAX_TOKENS', 10_000)");
+    expect(publicConfig).toContain(
+      "maxBodyBytes: envNumber('PUBLIC_GRAPHQL_MAX_BODY_BYTES', 100_000)",
+    );
+  });
+
+  it('SEC-P0-4 lets every process that answers requests know the proxy', async () => {
+    for (const proxy of ['caddy', 'none'] as const) {
+      const files = await render(docker({ proxy }), { sitePort: 3300 });
+      const compose = file(files, 'compose.yml');
+      // migrate and api read all of .env; the others get the two names passed on.
+      for (const name of ['public', 'site']) {
+        for (const variable of ['TRUSTED_PROXIES', 'CLIENT_IP_HEADER']) {
+          expect(service(compose, name), `${proxy} ${name}`).toContain(
+            `${variable}: \${${variable}:-}`,
+          );
+        }
+      }
+      const env = file(files, '.env');
+      expect(env).toMatch(/^# TRUSTED_PROXIES=$/m);
+      expect(env).toContain('docker network inspect my-cms_default | grep Subnet');
     }
   });
 

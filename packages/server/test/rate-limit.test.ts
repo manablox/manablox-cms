@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
   type ClientIpHeader,
   type ControlScope,
@@ -275,6 +277,33 @@ describe('trusted proxies', () => {
     ).toBe('203.0.113.5');
     // Without the header, the proxy itself.
     expect(await ip({}, '10.0.0.1')).toBe('10.0.0.1');
+  });
+
+  it('SEC-P0-4 keeps the client behind the admin nginx, also behind a TLS proxy', async () => {
+    const conf = readFileSync(
+      fileURLToPath(new URL('../../../docker/nginx.admin.conf', import.meta.url)),
+      'utf8',
+    );
+    const values = [...conf.matchAll(/^\s*proxy_set_header X-Forwarded-For (\S+);$/gm)].map(
+      (match) => match[1],
+    );
+    expect(values.length).toBeGreaterThan(0);
+    // What the admin nginx passes on: its own value per location, as nginx fills it in.
+    const forwarded = (incoming: string | undefined, remote: string) =>
+      values.map((value) =>
+        value === '$proxy_add_x_forwarded_for' && incoming ? `${incoming}, ${remote}` : remote,
+      );
+    // TRUSTED_PROXIES is the compose network; nginx and the host's gateway are in it.
+    const ip = appWith(['172.18.0.0/16']);
+    const nginx = '172.18.0.5';
+    for (const header of forwarded('203.0.113.9', '172.18.0.1')) {
+      // A TLS proxy on the host named the client; it reaches nginx from the gateway.
+      expect(await ip({ 'x-forwarded-for': header }, nginx)).toBe('203.0.113.9');
+    }
+    for (const header of forwarded('1.2.3.4', '198.51.100.7')) {
+      // Without a proxy in front, what the client wrote itself does not count.
+      expect(await ip({ 'x-forwarded-for': header }, nginx)).toBe('198.51.100.7');
+    }
   });
 
   it('SEC-P0-4 reads CF-Connecting-IP and X-Real-IP only when configured', async () => {

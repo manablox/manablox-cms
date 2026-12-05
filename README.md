@@ -100,7 +100,7 @@ pnpm check                # lint, dead code, licences, conventions, typecheck, t
 ### The development stack
 
 `docker/compose.dev.yml`, driven by `scripts/dev.sh`. The ports are fixed so the stacks of
-all Manablox repositories run side by side:
+all Manablox repositories run side by side, and published on `127.0.0.1` only:
 
 | Service | Port | |
 | --- | --- | --- |
@@ -111,7 +111,7 @@ all Manablox repositories run side by side:
 | postgres | 5432 | `manablox` / `manablox`, database `manablox` |
 | valkey | 6379 | |
 | mailpit | SMTP 1025, UI 8025 | |
-| verdaccio | 4873 | the local npm registry, on `127.0.0.1` only; `verdaccio:4873` on the docker network `manablox-registry` |
+| verdaccio | 4873 | the local npm registry; `verdaccio:4873` on the docker network `manablox-registry` |
 
 | Command | What it does |
 | --- | --- |
