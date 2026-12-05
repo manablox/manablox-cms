@@ -26,17 +26,13 @@ const ADMIN_URL =
   'postgres://manablox:manablox@localhost:5432/manablox';
 
 describe('the database role warning', () => {
-  it('warns a production Postgres instance without an owner role, and SQLite with one', () => {
-    const pg = 'postgres://app@db/cms';
-    expect(databaseRoleWarning({ url: pg }, true)).toMatch(/MIGRATION_DATABASE_URL is not set/);
-    expect(databaseRoleWarning({ url: pg }, false)).toBeNull();
-    expect(databaseRoleWarning({ url: pg, migrationUrl: 'postgres://owner@db/cms' }, true)).toBe(
-      null,
-    );
-    expect(databaseRoleWarning({ url: 'file:./cms.db' }, true)).toBeNull();
-    expect(databaseRoleWarning({ url: 'file:./cms.db', migrationUrl: pg }, false)).toMatch(
-      /ignored on SQLite/,
-    );
+  it('has nothing to say about SQLite, which has no roles', async () => {
+    const handle = await createDatabase({ url: 'file::memory:' });
+    try {
+      expect(await databaseRoleWarning(handle, true)).toBeNull();
+    } finally {
+      await handle.close();
+    }
   });
 });
 
@@ -83,6 +79,13 @@ describe.skipIf(TEST_DIALECT === 'sqlite')('separate owner and app roles', () =>
     await admin.unsafe(`drop role if exists "${appRole}"`);
     await admin.unsafe(`drop role if exists "${ownerRole}"`);
     await admin.end();
+  });
+
+  it('SEC-M10 warns by what the connected role owns, not by a migration URL', async () => {
+    // The app role owns nothing: no warning, though the process holds no migration URL.
+    expect(await databaseRoleWarning(app, true)).toBeNull();
+    expect(await databaseRoleWarning(owner, true)).toMatch(/owns the schema/);
+    expect(await databaseRoleWarning(owner, false)).toBeNull();
   });
 
   it('writes rows, the audit log, events and usage as the app role', async () => {

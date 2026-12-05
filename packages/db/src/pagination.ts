@@ -35,6 +35,11 @@ interface PageOptions {
   pagination: Pagination;
   /** Counts at most this many rows; past it `total` is the cap and `capped` is set. */
   countCap?: number | undefined;
+  /**
+   * `false`: never runs the count, for callers that do not read `total`; it is then only what
+   * the page shows, `offset` plus its rows.
+   */
+  count?: boolean | undefined;
 }
 
 /** The row count of the whole result, beside each row. */
@@ -83,6 +88,7 @@ export async function paginate(
   // A page short of the limit is the last one: it tells the total.
   if (items.length > 0 && items.length < limit) return { ...page, total: offset + items.length };
   if (items.length === 0 && offset === 0) return { ...page, total: 0 };
+  if (options.count === false) return { ...page, total: offset + items.length };
   const cap = options.countCap;
   const total = await countRows(db, table, options.where, cap === undefined ? undefined : cap + 1);
   if (cap !== undefined && total > cap) {

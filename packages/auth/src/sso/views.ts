@@ -1,6 +1,6 @@
 import { decryptSecret, secretHint } from '@manablox/core/node';
 import type { SsoProviderRow } from '@manablox/db';
-import { providerUrls, type SsoContext } from './context.js';
+import { providerUrls, type SsoContext, ssoSecretContext } from './context.js';
 import { splitDomains } from './domains.js';
 import { certificateOf, expiryOf, parseJson, type StoredOidc, type StoredSaml } from './stored.js';
 import { DEFAULT_OIDC_SCOPES, type SsoProtocol, type SsoProviderView } from './types.js';
@@ -31,9 +31,10 @@ export async function providerViews(
           ? {
               issuer: oidc.issuer,
               clientId: oidc.clientId,
-              clientSecretHint: hint(ctx, oidc.clientSecret),
+              clientSecretHint: hint(ctx, row.providerId, oidc.clientSecret),
               discoveryEndpoint: oidc.discoveryEndpoint,
               scopes: oidc.scopes ?? DEFAULT_OIDC_SCOPES,
+              verifiedClaim: oidc.verifiedClaim ?? null,
             }
           : null,
         saml: saml
@@ -45,6 +46,7 @@ export async function providerViews(
               spEntityId: saml.issuer,
               emailAttribute: saml.mapping?.email ?? null,
               nameAttribute: saml.mapping?.name ?? null,
+              verifiedAttribute: saml.verifiedAttribute ?? null,
               signRequests: saml.authnRequestsSigned === true,
               encryptAssertions: saml.idpMetadata.isAssertionEncrypted === true,
               idpInitiated: saml.idpInitiated === true,
@@ -68,10 +70,12 @@ export async function providerViews(
   );
 }
 
-function hint(ctx: SsoContext, stored: string | undefined): string | null {
+function hint(ctx: SsoContext, providerId: string, stored: string | undefined): string | null {
   if (!stored) return null;
   try {
-    return secretHint(decryptSecret(stored, ctx.secret));
+    return secretHint(
+      decryptSecret(stored, ctx.secret, ssoSecretContext(providerId, 'clientSecret')),
+    );
   } catch {
     return null;
   }

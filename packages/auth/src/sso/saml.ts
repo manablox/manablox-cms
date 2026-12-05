@@ -2,7 +2,14 @@ import { deriveSAMLIdentityProviderEntityID } from '@better-auth/sso';
 import { encryptSecret } from '@manablox/core/node';
 import type { SsoProviderRow } from '@manablox/db';
 import { generateSamlKeys, spMetadataXml } from '../saml-keys.js';
-import { adminUrl, baseUrl, invalid, providerUrls, type SsoContext } from './context.js';
+import {
+  adminUrl,
+  baseUrl,
+  invalid,
+  providerUrls,
+  type SsoContext,
+  ssoSecretContext,
+} from './context.js';
 import { certificateOf, httpUrl, parseJson, pemOf, type StoredSaml } from './stored.js';
 import type { SsoSamlInput } from './types.js';
 
@@ -33,6 +40,7 @@ export async function samlConfig(
     ...(input.emailAttribute?.trim() ? { email: input.emailAttribute.trim() } : {}),
     ...(input.nameAttribute?.trim() ? { name: input.nameAttribute.trim() } : {}),
   };
+  const verifiedAttribute = input.verifiedAttribute?.trim();
   const landingPath = input.landingPath?.trim() || '/';
   if (!landingPathValid(ctx, landingPath)) {
     throw invalid([{ key: 'sso.landingPath.invalid', path: ['saml', 'landingPath'] }]);
@@ -52,6 +60,7 @@ export async function samlConfig(
     idpInitiated: input.idpInitiated ?? false,
     landingPath,
     ...(Object.keys(mapping).length > 0 ? { mapping } : {}),
+    ...(verifiedAttribute ? { verifiedAttribute } : {}),
   };
   try {
     deriveSAMLIdentityProviderEntityID(config as never);
@@ -74,7 +83,11 @@ export async function withSpKeys(
     const host = new URL(await baseUrl(ctx)).hostname;
     const keys = await generateSamlKeys(`${providerId}.${host}`);
     certificate = keys.certificate;
-    privateKey = encryptSecret(keys.privateKey, ctx.secret);
+    privateKey = encryptSecret(
+      keys.privateKey,
+      ctx.secret,
+      ssoSecretContext(providerId, 'privateKey'),
+    );
   }
   const acs = (await providerUrls(ctx, providerId, 'saml')).acs as string;
   const metadata = spMetadataXml({

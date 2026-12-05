@@ -1,5 +1,10 @@
-import type { ContentTypeDefinition, FieldDefinition } from '@manablox/core';
-import type { ContentRow } from '@manablox/db';
+import {
+  type ContentTypeDefinition,
+  type ContentTypeRegistry,
+  type FieldDefinition,
+  ManabloxError,
+} from '@manablox/core';
+import type { ContentFilter, ContentRow } from '@manablox/db';
 import type { Actor } from './types.js';
 
 export function hasRole(actor: Actor | null, roles: string[] | undefined): boolean {
@@ -34,6 +39,31 @@ export function applyReadPermissions(
     if (!hasRole(actor, field.readRoles)) delete fields[field.name];
   }
   return { ...row, fields };
+}
+
+/**
+ * Refuses a field filter on a field the actor may not read in any type the filter covers:
+ * which documents match would reveal its value.
+ */
+export function assertReadableFilters(
+  registry: ContentTypeRegistry,
+  filter: ContentFilter,
+  actor: Actor | null,
+): void {
+  if (!filter.fields?.length) return;
+  const types = filter.typeIds?.length
+    ? filter.typeIds.flatMap((id) => registry.tryGet(id) ?? [])
+    : registry.contentTypes.filter(
+        (type) => !filter.spaceId || type.spaceId === null || type.spaceId === filter.spaceId,
+      );
+  for (const { name } of filter.fields) {
+    for (const type of types) {
+      const field = type.fields.find((entry) => entry.name === name);
+      if (field && !hasRole(actor, field.readRoles)) {
+        throw ManabloxError.forbidden('query.field.notReadable', { field: name });
+      }
+    }
+  }
 }
 
 /** Fields the actor may not write keep their stored values. */

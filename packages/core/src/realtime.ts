@@ -14,6 +14,9 @@ export interface RealtimeEvent {
   targetKind: AuditTargetKind;
   targetId: string | null;
   targetLabel: string | null;
+  /** The document's type for a `content` target, else `null`. */
+  typeId: string | null;
+  /** Empty label and no id where the listener may not see the space's members. */
   actor: { kind: AuditActorKind; id: string | null; label: string };
   /** The originating tab (`x-manablox-client`), which skips its own events. */
   clientId: string | null;
@@ -32,6 +35,7 @@ export interface RealtimeEventSource {
   actorId: string | null;
   actorLabel: string;
   targetLabel: string | null;
+  meta?: Record<string, unknown> | null | undefined;
 }
 
 export function realtimeEventFrom(
@@ -47,6 +51,8 @@ export function realtimeEventFrom(
     targetKind: row.targetKind as AuditTargetKind,
     targetId: row.targetId,
     targetLabel: row.targetLabel,
+    typeId:
+      row.targetKind === 'content' && typeof row.meta?.typeId === 'string' ? row.meta.typeId : null,
     actor: { kind: row.actorKind as AuditActorKind, id: row.actorId, label: row.actorLabel },
     clientId,
   };

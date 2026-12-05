@@ -100,6 +100,28 @@ export class WorkflowRunRepository extends Repository<WorkflowTables> {
     super(context, workflowTables(context));
   }
 
+  /** Test runs' frozen drafts that may hold an HTTP node, for the secrets rotation. */
+  async listHttpDefinitions(): Promise<
+    Array<{ id: string; spaceId: string; definition: WorkflowSnapshot }>
+  > {
+    const { workflowRuns } = this.t;
+    const rows = await this.db
+      .select({
+        id: workflowRuns.id,
+        spaceId: workflowRuns.spaceId,
+        definition: workflowRuns.definition,
+      })
+      .from(workflowRuns)
+      .where(sql`cast(${workflowRuns.definition} as text) like '%http%'`);
+    return rows.flatMap((row) => (row.definition ? [{ ...row, definition: row.definition }] : []));
+  }
+
+  /** Rewrites a test run's frozen draft. */
+  async setDefinition(id: string, definition: WorkflowSnapshot): Promise<void> {
+    const { workflowRuns } = this.t;
+    await this.db.update(workflowRuns).set({ definition }).where(eq(workflowRuns.id, id));
+  }
+
   async create(data: WorkflowRunCreateData): Promise<WorkflowRunRow> {
     const [row] = await this.createMany([data]);
     if (!row) throw new ManabloxError('plugins.workflows.run.createFailed');

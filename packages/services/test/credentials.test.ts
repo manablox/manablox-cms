@@ -54,3 +54,49 @@ describe('SEC-P1-5 free-form credentials', () => {
     expect((await credentials.resolve(ctx.spaceId, created.id)).data).toEqual({ a: '1', b: 'two' });
   });
 });
+
+describe('SEC-M20 a headers credential', () => {
+  it('holds request headers as secrets, named by valid header names', async () => {
+    const created = await credentials.create(ctx.spaceId, {
+      name: 'Partner API',
+      kind: 'headers',
+      data: { 'X-Api-Key': 'k-123', Cookie: 'sid=abc' },
+    });
+    expect(created.data).toEqual({ 'X-Api-Key': '', Cookie: '' });
+    expect(JSON.stringify(await credentials.get(ctx.spaceId, created.id))).not.toMatch(
+      /k-123|sid=abc/,
+    );
+    expect((await credentials.resolve(ctx.spaceId, created.id)).data).toEqual({
+      'X-Api-Key': 'k-123',
+      Cookie: 'sid=abc',
+    });
+
+    await expect(
+      credentials.create(ctx.spaceId, {
+        name: 'Broken',
+        kind: 'headers',
+        data: { 'Not a header': 'x' },
+      }),
+    ).rejects.toMatchObject({
+      details: [expect.objectContaining({ key: 'credential.header.invalid' })],
+    });
+    await expect(
+      credentials.create(ctx.spaceId, { name: 'Empty', kind: 'headers', data: {} }),
+    ).rejects.toMatchObject({
+      details: [expect.objectContaining({ key: 'credential.headers.required' })],
+    });
+  });
+});
+
+describe('SEC-L4 a sealed credential', () => {
+  it('opens only in the row it was stored for', async () => {
+    const source = await credentials.create(ctx.spaceId, custom({ token: 'tok-789' }, 'Source'));
+    const target = await credentials.create(ctx.spaceId, custom({ token: 'other' }, 'Target'));
+    const stored = await ctx.repos.credentials.findById(source.id);
+    await ctx.repos.credentials.update(target.id, { data: stored?.data ?? null });
+    await expect(credentials.resolve(ctx.spaceId, target.id)).rejects.toMatchObject({
+      key: 'secret.undecryptable',
+    });
+    expect((await credentials.resolve(ctx.spaceId, source.id)).data).toEqual({ token: 'tok-789' });
+  });
+});

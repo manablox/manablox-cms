@@ -143,7 +143,10 @@ async function oidcProvider(
  * Starts an SSO sign-in in a fresh browser and comes back from the IdP as `user`; returns the
  * browser and where the callback sent it.
  */
-async function ssoSignIn(providerId: string, user: { sub: string; email: string; name?: string }) {
+async function ssoSignIn(
+  providerId: string,
+  user: { sub: string; email: string; name?: string; [claim: string]: unknown },
+) {
   const jar = new Jar();
   const started = await auth(jar, 'sign-in/sso', {
     providerId,
@@ -240,7 +243,7 @@ describe('managing providers', () => {
     const row = await runtime.repos.ssoProviders.findByProviderId('acme');
     expect(row?.oidcConfig).not.toContain(idp.clientSecret);
     expect(JSON.parse(row?.oidcConfig ?? '{}')).toMatchObject({
-      clientSecret: expect.stringMatching(/^v2\./),
+      clientSecret: expect.stringMatching(/^v3\./),
       tokenEndpoint: `${idp.issuer}/token`,
       jwksEndpoint: `${idp.issuer}/jwks`,
     });
@@ -376,6 +379,69 @@ describe('OIDC sign-in', () => {
     expect(await runtime.repos.ssoProviders.accountOwner('acme', 'idp-grace')).toBeNull();
     // Its session stays.
     expect((await rest(jar, 'users/me')).status).toBe(200);
+  });
+
+  it('SEC-M19 joins an existing account only when the IdP verified the address', async () => {
+    await oidcProvider('acme', ['acme.test']);
+    const existing = await account('hedy@acme.test');
+    const unverified = await ssoSignIn('acme', {
+      sub: 'idp-hedy',
+      email: 'hedy@acme.test',
+      email_verified: false,
+    });
+    expect(unverified.location.searchParams.get('error')).toBe('sso_unverified');
+    expect(await runtime.repos.ssoProviders.accountOwner('acme', 'idp-hedy')).toBeNull();
+    expect((await rest(unverified.jar, 'users/me')).status).toBe(401);
+    await vi.waitFor(async () => {
+      const failures = await runtime.repos.audit.page({ actions: ['session.signInFailed'] });
+      expect(failures.items.map((entry) => entry.meta)).toContainEqual({
+        reason: 'sso.unverified',
+        providerId: 'acme',
+      });
+    });
+
+    // A provider naming its own claim reads that one.
+    const row = await runtime.repos.ssoProviders.findByProviderId('acme');
+    expect((await rest(admin, 'sso/delete', { id: row?.id })).status).toBe(200);
+    await oidcProvider('entra', ['acme.test'], {
+      oidc: {
+        issuer: idp.issuer,
+        clientId: idp.clientId,
+        clientSecret: idp.clientSecret,
+        verifiedClaim: 'xms_edov',
+      },
+    });
+    const verified = await ssoSignIn('entra', {
+      sub: 'idp-hedy',
+      email: 'hedy@acme.test',
+      email_verified: false,
+      xms_edov: true,
+    });
+    expect((await json(await rest(verified.jar, 'users/me'))).id).toBe(existing.id);
+  });
+
+  it('SEC-M19 never joins a superadmin by address; require SSO leaves them their password', async () => {
+    await oidcProvider('acme', ['acme.test'], { requireSso: true });
+    await runtime.users.create({
+      name: 'Boss',
+      email: 'boss@acme.test',
+      password: PASSWORD,
+      role: 'superadmin',
+    });
+    const refused = await ssoSignIn('acme', { sub: 'idp-boss', email: 'boss@acme.test' });
+    expect(refused.location.searchParams.get('error')).toBe('sso_superadmin');
+    expect(await runtime.repos.ssoProviders.accountOwner('acme', 'idp-boss')).toBeNull();
+
+    // Locked out otherwise: the password stays their way in, the rest of the domain uses SSO.
+    await signedIn('boss@acme.test');
+    const lookup = await json(await auth(new Jar(), 'sso/lookup', { email: 'boss@acme.test' }));
+    expect(lookup.provider).toMatchObject({ providerId: 'acme', required: false });
+    const editor = await account('eve@acme.test');
+    const password = await auth(new Jar(), 'sign-in/email', {
+      email: editor.email,
+      password: PASSWORD,
+    });
+    expect(password.status).toBe(403);
   });
 
   it('is not asked for two-factor enrolment by the policy', async () => {
@@ -601,6 +667,46 @@ describe('SAML', () => {
     const me = await json(await rest(jar, 'users/me'));
     expect(me).toMatchObject({ email: 'mo@corp.test' });
   });
+
+  it('SEC-M19 joins no existing account without the verified attribute', async () => {
+    await rest(admin, 'sso/create', {
+      providerId: 'corp',
+      name: 'Corp',
+      domains: ['corp.test'],
+      saml: {
+        entryPoint: saml.entryPoint,
+        certificate: saml.certificate,
+        idpEntityId: saml.idpEntityId,
+      },
+    });
+    await account('ida@corp.test');
+    const jar = new Jar();
+    const started = await auth(jar, 'sign-in/sso', {
+      providerId: 'corp',
+      callbackURL: `${ADMIN}/`,
+      errorCallbackURL: `${ADMIN}/login`,
+    });
+    const metadata = await app.request('/api/auth/sso/saml2/sp/metadata?providerId=corp');
+    const posted = await saml.respond({
+      request: new URL((await json(started)).url),
+      spMetadata: await metadata.text(),
+      nameId: 'ida@corp.test',
+    });
+    const acs = jar.keep(
+      await app.request(
+        '/api/auth/sso/saml2/sp/acs/corp',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: jar.header },
+          body: new URLSearchParams(posted).toString(),
+        },
+        peer('203.0.113.9'),
+      ),
+    );
+    const location = new URL(acs.headers.get('location') ?? '', ADMIN);
+    expect(location.searchParams.get('error')).toBe('sso_unverified');
+    expect((await rest(jar, 'users/me')).status).toBe(401);
+  });
 });
 
 describe('SAML service provider keys', () => {
@@ -617,7 +723,7 @@ describe('SAML service provider keys', () => {
     expect(JSON.stringify(created)).not.toContain('PRIVATE KEY');
     const row = await runtime.repos.ssoProviders.findByProviderId('corp');
     expect(row?.samlConfig).not.toContain('PRIVATE KEY');
-    expect(JSON.parse(row?.samlConfig ?? '{}').spMetadata.privateKey).toMatch(/^v2\./);
+    expect(JSON.parse(row?.samlConfig ?? '{}').spMetadata.privateKey).toMatch(/^v3\./);
 
     const xml = await spMetadata();
     const body = created.saml.spCertificate.replace(/-----[^-]+-----|\s+/g, '');

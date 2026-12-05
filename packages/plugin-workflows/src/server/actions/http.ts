@@ -1,4 +1,4 @@
-import { RunError, SIGNATURE_HEADER } from '@manablox/core';
+import { HEADER_NAME, isSecretHeaderName, RunError, SIGNATURE_HEADER } from '@manablox/core';
 import { signBody } from '@manablox/core/node';
 import { credentialHeaders } from '@manablox/services';
 import { defineWorkflowAction, type WorkflowActionContext } from '../../define/action.js';
@@ -19,14 +19,29 @@ export interface HttpConfig extends Record<string, unknown> {
   headers: Array<{ name: string; value: string }>;
   /** `event`: the run context as JSON. `custom`: `template`, rendered. `none`: no body. */
   body: { mode: 'event' | 'custom' | 'none'; template: string };
-  /** When set, signs the body as `x-manablox-signature: sha256=<hmac>`. */
-  secret: string | null;
   timeoutMs: number;
   /** Treat a 4xx / 5xx as a result to branch on, not a failure. */
   allowErrorStatus: boolean;
 }
 
-const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+/** A header whose value is written out, not taken from the run. */
+const literal = (value: string) => value.trim() !== '' && !value.includes('{{');
+
+/**
+ * Secrets a node's settings hold from before credentials held them (SEC-M20): a signing secret,
+ * and headers that carry one by name with a written-out value. `manablox secrets rotate` moves
+ * them into credentials; until then the node does not run.
+ */
+export function httpPlaintext(config: Record<string, unknown>): {
+  secret: string | null;
+  headers: Array<{ name: string; value: string }>;
+} {
+  const secret = typeof config.secret === 'string' && config.secret.trim() ? config.secret : null;
+  const headers = keyValueRows(config.headers).filter(
+    (header) => isSecretHeaderName(header.name) && literal(header.value),
+  );
+  return { secret, headers };
+}
 
 export const httpAction = defineWorkflowAction<HttpConfig>({
   type: 'http',
@@ -46,7 +61,8 @@ export const httpAction = defineWorkflowAction<HttpConfig>({
     { path: 'headers', type: 'json', hint: 'Response headers, lower-cased' },
     { path: 'ms', type: 'number', hint: 'How long it took' },
   ],
-  credential: { kinds: ['apiKey', 'bearer', 'basic', 'oauth2'], required: false },
+  credential: { kinds: ['apiKey', 'bearer', 'basic', 'oauth2', 'headers'], required: false },
+  signing: true,
   fields: [
     {
       name: 'method',
@@ -60,18 +76,17 @@ export const httpAction = defineWorkflowAction<HttpConfig>({
     },
     timeoutField,
     { name: 'url', label: 'URL', kind: 'template', required: true, placeholder: 'https://' },
-    { name: 'headers', label: 'Headers', kind: 'keyValue' },
+    {
+      name: 'headers',
+      label: 'Headers',
+      kind: 'keyValue',
+      hint: 'Headers that carry a secret (authorization, a key, a token) go into a "Request headers" credential.',
+    },
     {
       name: 'body',
       label: 'Body',
       kind: 'json',
       hint: 'Send the whole event, a body you write, or nothing.',
-    },
-    {
-      name: 'secret',
-      label: 'Signing secret',
-      kind: 'password',
-      hint: 'Signs the body as x-manablox-signature, the way a webhook is signed.',
     },
     {
       name: 'allowErrorStatus',
@@ -85,7 +100,6 @@ export const httpAction = defineWorkflowAction<HttpConfig>({
     url: '',
     headers: [],
     body: { mode: 'event', template: '' },
-    secret: null,
     timeoutMs: 10_000,
     allowErrorStatus: false,
   }),
@@ -104,6 +118,10 @@ export const httpAction = defineWorkflowAction<HttpConfig>({
         add('plugins.workflows.node.http.headerNameInvalid', at('headers', index, 'name'), {
           name: header.name,
         });
+      } else if (isSecretHeaderName(header.name) && literal(header.value)) {
+        add('plugins.workflows.node.http.headerSecret', at('headers', index, 'value'), {
+          name: header.name,
+        });
       }
     }
     return {
@@ -111,13 +129,20 @@ export const httpAction = defineWorkflowAction<HttpConfig>({
       url,
       headers,
       body: { mode: config.body?.mode ?? 'event', template: config.body?.template ?? '' },
-      secret: config.secret?.trim() || null,
       timeoutMs: clamp(config.timeoutMs ?? 10_000, 1_000, 120_000),
       allowErrorStatus: Boolean(config.allowErrorStatus),
     };
   },
   execute: async (ctx: WorkflowActionContext<HttpConfig>) => {
     const { config } = ctx;
+    const plaintext = httpPlaintext(config);
+    if (plaintext.secret || plaintext.headers.length) {
+      throw new RunError(
+        'plugins.workflows.run.plaintextSecret',
+        {},
+        'This node keeps a secret in its settings; run `manablox secrets rotate` to move it into a credential',
+      );
+    }
     const url = ctx.render(config.url);
     const headers = new Headers();
     for (const header of config.headers) headers.set(header.name, ctx.render(header.value));
@@ -148,8 +173,9 @@ export const httpAction = defineWorkflowAction<HttpConfig>({
 
     headers.set('x-manablox-event', ctx.run.event);
     headers.set('x-manablox-workflow', ctx.workflow.id);
-    if (config.secret && body !== undefined) {
-      headers.set(SIGNATURE_HEADER, signBody(config.secret, body));
+    const signingSecret = ctx.signing?.data.secret;
+    if (signingSecret && body !== undefined) {
+      headers.set(SIGNATURE_HEADER, signBody(signingSecret, body));
     }
 
     const started = Date.now();

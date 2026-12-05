@@ -4,7 +4,7 @@ import {
   ManabloxError,
   type ResourceSource,
 } from '@manablox/core';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, isNotNull } from 'drizzle-orm';
 import { firstPage, type Paginated } from '../pagination.js';
 import type { Pagination } from '../query.js';
 import type { CredentialRow } from '../schema/index.js';
@@ -34,6 +34,12 @@ export class CredentialRepository extends Repository {
       .from(credentials)
       .where(eq(credentials.spaceId, spaceId))
       .orderBy(credentials.name);
+  }
+
+  /** Every credential that holds a secret, in every space. */
+  listSealed(): Promise<CredentialRow[]> {
+    const { credentials } = this.t;
+    return this.db.select().from(credentials).where(isNotNull(credentials.data));
   }
 
   /** A page of a space's credentials by name. */

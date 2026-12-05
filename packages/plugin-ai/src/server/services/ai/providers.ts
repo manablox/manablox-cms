@@ -11,7 +11,7 @@ import {
 import type { AiProviderRow, AiRepository } from '../../db/index.js';
 import { systemPromptFor } from '../../prompt.js';
 import type { ProviderCall } from '../../providers/index.js';
-import { decryptSecret, encryptSecret, secretHint } from '../../secrets.js';
+import { aiKeyContext, decryptSecret, encryptSecret, secretHint } from '../../secrets.js';
 import { capabilitiesOf, isUsable, normaliseCustomConfig } from './custom-config.js';
 import type { AiProviderView } from './types.js';
 
@@ -22,7 +22,7 @@ export type ProviderCallBase = Pick<
 >;
 
 export interface ProviderResolverOptions {
-  /** Instance secret for encrypting provider keys. */
+  /** `secrets.key`, which encrypts provider keys. */
   secret: string;
   /** Guarded `fetch` for provider calls. */
   fetch?: typeof fetch | undefined;
@@ -109,22 +109,25 @@ export class AiProviderResolver {
     );
   }
 
-  /** Key columns for a save: untouched, cleared, or replaced. */
-  encodeKey(apiKey: string | null | undefined): {
+  /** Key columns for a save of the provider `target`: untouched, cleared, or replaced. */
+  encodeKey(
+    target: { spaceId: string; kind: string; slug: string },
+    apiKey: string | null | undefined,
+  ): {
     apiKey?: string | null;
     apiKeyHint?: string | null;
   } {
     if (apiKey === undefined) return {};
     if (apiKey === null || apiKey === '') return { apiKey: null, apiKeyHint: null };
     return {
-      apiKey: encryptSecret(apiKey, this.options.secret),
+      apiKey: encryptSecret(apiKey, this.options.secret, aiKeyContext(target)),
       apiKeyHint: secretHint(apiKey),
     };
   }
 
   /** The stored key in plaintext, or null when none is stored. */
   storedKey(row: AiProviderRow): string | null {
-    return row.apiKey ? decryptSecret(row.apiKey, this.options.secret) : null;
+    return row.apiKey ? decryptSecret(row.apiKey, this.options.secret, aiKeyContext(row)) : null;
   }
 
   keyOf(row: AiProviderRow): string {
@@ -133,7 +136,7 @@ export class AiProviderResolver {
       if (row.kind === 'custom') return '';
       throw ManabloxError.badRequest('plugins.ai.provider.apiKey.required', { kind: row.kind });
     }
-    return decryptSecret(row.apiKey, this.options.secret);
+    return decryptSecret(row.apiKey, this.options.secret, aiKeyContext(row));
   }
 
   /**

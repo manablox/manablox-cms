@@ -14,6 +14,11 @@ export interface SsoOidcInput {
   /** `<issuer>/.well-known/openid-configuration` when omitted. */
   discoveryEndpoint?: string | undefined;
   scopes?: string[] | undefined;
+  /**
+   * The claim saying the IdP verified the address; `email_verified` when omitted. Only a
+   * verified address links an existing account.
+   */
+  verifiedClaim?: string | undefined;
 }
 
 export interface SsoSamlInput {
@@ -28,6 +33,11 @@ export interface SsoSamlInput {
   emailAttribute?: string | undefined;
   /** Attribute holding the display name. */
   nameAttribute?: string | undefined;
+  /**
+   * Attribute saying the IdP verified the address. Without it the provider links no existing
+   * account by its address; identities linked before keep working.
+   */
+  verifiedAttribute?: string | undefined;
   /** Signs AuthnRequests with the SP key. */
   signRequests?: boolean | undefined;
   /** Refuses assertions that are not encrypted to the SP key. */
@@ -78,6 +88,7 @@ export interface SsoProviderView {
     clientSecretHint: string | null;
     discoveryEndpoint: string;
     scopes: string[];
+    verifiedClaim: string | null;
   } | null;
   saml: {
     entryPoint: string;
@@ -87,6 +98,7 @@ export interface SsoProviderView {
     spEntityId: string;
     emailAttribute: string | null;
     nameAttribute: string | null;
+    verifiedAttribute: string | null;
     signRequests: boolean;
     encryptAssertions: boolean;
     idpInitiated: boolean;

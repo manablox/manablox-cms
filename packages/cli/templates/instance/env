@@ -130,15 +130,18 @@ DATABASE_APP_PASSWORD=__DATABASE_APP_PASSWORD__
 POSTGRES_PUBLIC_PASSWORD=__POSTGRES_PUBLIC_PASSWORD__
 {{/if}}
 {{/if}}
-# AUTH_SECRET signs sessions and media URLs and encrypts the stored credentials
-# and AI provider keys. Rotating it signs everyone out, invalidates every image URL a CDN
-# holds and leaves those stored secrets unreadable until they are entered again.
+# One secret per purpose, each at least 32 characters (`openssl rand -hex 32`), all
+# different. AUTH_SECRET signs sessions: changing it signs everyone out.
+# SECRETS_KEY encrypts the stored credentials, SSO and AI provider keys: changing it leaves
+# them unreadable until they are entered again. MEDIA_SIGNING_SECRET signs image URLs:
+# changing it invalidates every one a CDN holds. Outside production a missing one is
+# derived from AUTH_SECRET.
 AUTH_SECRET=__AUTH_SECRET__
+SECRETS_KEY=__SECRETS_KEY__
+MEDIA_SIGNING_SECRET=__MEDIA_SIGNING_SECRET__
 # SETUP_TOKEN lets the first account sign up, on the admin's /install?token=... link; at least
 # 32 characters. Without it the API makes one at its first start and logs the link once.
 SETUP_TOKEN=__SETUP_TOKEN__
-# Optional: a separate secret for media transform URLs so the two rotate independently.
-MEDIA_SIGNING_SECRET=
 {{#if publicApi}}
 
 # --- Public delivery API -----------------------------------------------------------------

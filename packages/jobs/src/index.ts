@@ -14,6 +14,7 @@ export interface JobPayloads {
   'maintenance:retention': Record<string, never>;
   'maintenance:snapshots': Record<string, never>;
   'maintenance:verifyDomains': Record<string, never>;
+  'maintenance:searchText': Record<string, never>;
 }
 
 export type JobName = keyof JobPayloads;
@@ -48,6 +49,12 @@ export const SNAPSHOTS_EVERY_MS = 15 * 60_000;
 /** Checks the DNS of unverified custom domains and API hosts. */
 export const VERIFY_DOMAINS_EVERY_MS = 10 * 60_000;
 
+/**
+ * Rebuilds stored search text once the fields with `readRoles` changed; also queued at start
+ * and after every registry reload, so this is the backstop.
+ */
+export const SEARCH_TEXT_EVERY_MS = 15 * 60_000;
+
 /** Maintenance jobs and how often each runs. */
 export const MAINTENANCE_SCHEDULE: Record<MaintenanceJob, number> = {
   'maintenance:pruneApiKeys': PRUNE_API_KEYS_EVERY_MS,
@@ -58,6 +65,7 @@ export const MAINTENANCE_SCHEDULE: Record<MaintenanceJob, number> = {
   'maintenance:retention': RETENTION_EVERY_MS,
   'maintenance:snapshots': SNAPSHOTS_EVERY_MS,
   'maintenance:verifyDomains': VERIFY_DOMAINS_EVERY_MS,
+  'maintenance:searchText': SEARCH_TEXT_EVERY_MS,
 };
 
 /** One job per variant, so a duplicate waits on the queued one; bounded retries. */

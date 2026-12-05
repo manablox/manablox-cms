@@ -1,4 +1,5 @@
 import {
+  authConfigFromEnv,
   cacheConfigFromEnv,
   databaseConfigFromEnv,
   defineConfig,
@@ -10,7 +11,6 @@ import {
   loggingConfigFromEnv,
   mediaConfigFromEnv,
   PUBLIC_SCOPES,
-  requireEnv,
   storageConfigFromEnv,
 } from '@manablox/core';
 import { manabloxFields } from '@manablox/fields';
@@ -52,8 +52,9 @@ export const config = defineConfig({
     maxBodyBytes: envNumber('GRAPHQL_MAX_BODY_BYTES', 100_000),
   },
 
-  // Signs media URLs; no auth surface is mounted.
-  auth: { secret: requireEnv('AUTH_SECRET') },
+  // No auth surface is mounted and no secret is stored: production needs only
+  // `MEDIA_SIGNING_SECRET`, which outside production is derived from `AUTH_SECRET`.
+  auth: authConfigFromEnv(),
 
   storage: storageConfigFromEnv(),
 

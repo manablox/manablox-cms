@@ -1,7 +1,9 @@
 import { builtinFieldTypes } from '@manablox/fields';
 import { normaliseHostname } from '@manablox/services';
 import { defaultSiteSettings, defaultTheme } from '@manablox/site';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { SiteDesignService } from '../../src/server/services/design.service.js';
+import { websiteSiteSecret } from '../../src/server/services/site/options.js';
 import { verifySiteShare } from '../../src/server/share.js';
 import { createWebsiteContext, type WebsiteContext } from '../helpers/context.js';
 import { TEST_TYPES } from '../helpers/types.js';
@@ -253,10 +255,14 @@ describe('site designs', () => {
       contentId: doc.id,
       expiresInSeconds: 3600,
     });
-    const payload = verifySiteShare('test', link.token);
+    // Outside production the site secret is derived from the auth secret (`test`).
+    const secret = websiteSiteSecret({}, 'test') as string;
+    const payload = verifySiteShare(secret, link.token);
     expect(payload).toMatchObject({ spaceId, contentId: doc.id });
     expect(verifySiteShare('other', link.token)).toBeNull();
-    expect(verifySiteShare('test', link.token, new Date(Date.now() + 7200_000))).toBeNull();
+    // SEC-M9: not with the auth secret itself.
+    expect(verifySiteShare('test', link.token)).toBeNull();
+    expect(verifySiteShare(secret, link.token, new Date(Date.now() + 7200_000))).toBeNull();
 
     await expect(
       ctx.website.designs.createShareLink(spaceId, { expiresInSeconds: 10 }),
@@ -368,5 +374,35 @@ describe('site domains', () => {
 
     await ctx.website.domains.delete(spaceId, first.id);
     expect(await ctx.website.domains.resolveHost('first.test')).toBeNull();
+  });
+});
+
+describe('SEC-M9 the site secret', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('is the configured one, else one derived from the auth secret outside production', () => {
+    const configured = 'configured-site-secret-0123456789abcdef';
+    expect(websiteSiteSecret({ siteSecret: configured }, 'auth')).toBe(configured);
+    const derived = websiteSiteSecret({}, 'auth');
+    expect(derived).toMatch(/^[\w-]{43}$/);
+    expect(derived).not.toContain('auth');
+  });
+
+  it('is missing in production without one of at least 32 characters', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    expect(websiteSiteSecret({}, 'auth')).toBeNull();
+    expect(websiteSiteSecret({ siteSecret: 'short' }, 'auth')).toBeNull();
+    expect(websiteSiteSecret({ siteSecret: 'x'.repeat(32) }, undefined)).toBe('x'.repeat(32));
+  });
+
+  it('turns share links off while it is missing', async () => {
+    const spaceId = await freshSpace();
+    const designs = new SiteDesignService(ctx.manablox, ctx.repos, null);
+    await expect(designs.createShareLink(spaceId, {})).rejects.toMatchObject({
+      key: 'plugins.website.siteSecretMissing',
+      status: 503,
+    });
   });
 });

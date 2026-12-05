@@ -1,13 +1,21 @@
+import { createCipheriv, hkdfSync, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
+import type { ManabloxConfig } from '@manablox/core';
 import { databaseContextOf } from '@manablox/db';
 import { createTestDatabase, type TestDatabase } from '@manablox/db/testing';
 import { builtinFieldTypes } from '@manablox/fields';
-import { bootstrap, createApp, type ManagementRuntime, requireManagement } from '@manablox/server';
+import {
+  bootstrap,
+  createApp,
+  type ManagementRuntime,
+  requireManagement,
+  rotateStoredSecrets,
+} from '@manablox/server';
 import { pruneRetention, type SpaceExport } from '@manablox/services';
 import { withControls } from '@manablox/services/testing';
 import { eq } from 'drizzle-orm';
@@ -15,6 +23,7 @@ import type { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { aiRepos, aiTables } from '../src/server/db/index.js';
 import { aiPlugin } from '../src/server/plugin.js';
+import { aiKeyContext, decryptSecret } from '../src/server/secrets.js';
 import type { AiServices } from '../src/server/services/index.js';
 
 let db: TestDatabase;
@@ -25,6 +34,7 @@ let apiKey: string;
 let adminId: string;
 let spaceId: string;
 let fake: Server;
+let fakeHost: string;
 let seq = 0;
 
 /** A solid RGB PNG, 64 x 20. */
@@ -51,6 +61,37 @@ function png(): Buffer {
 }
 
 const ai = (): AiServices => api.manablox.plugin<AiServices>('ai').services;
+
+const AUTH_SECRET = 'ai-plugin-secret-0123456789abcdef';
+
+/** The instance's config, with a plugin of its own each time, as a new process has. */
+function config(): ManabloxConfig {
+  return {
+    database: { url: db.url },
+    auth: { secret: AUTH_SECRET },
+    fieldTypes: builtinFieldTypes,
+    contentTypes: [],
+    logLevel: 'silent',
+    storage: { driver: 'local', local: { path: join(dir, 'files') }, maxFileSize: 10_000_000 },
+    server: { rateLimit: false, scopes: ['rpc', 'auth', 'uploads', 'media'] },
+    plugins: [aiPlugin({ allowedHosts: [fakeHost] })],
+  };
+}
+
+/** A key as stored before the rotation: keyed from the auth secret, no context. */
+function legacyValue(plaintext: string): string {
+  const key = Buffer.from(
+    hkdfSync('sha256', AUTH_SECRET, 'manablox:secrets', 'manablox:secrets:v2', 32),
+  );
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const body = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  return ['v2', iv, cipher.getAuthTag(), body].map((part) => part.toString('base64url')).join('.');
+}
+
+/** A stored key in plaintext, read for the provider row it belongs to. */
+const keyIn = (row: { spaceId: string; kind: string; slug: string; apiKey: string | null }) =>
+  decryptSecret(row.apiKey as string, api.manablox.config.secrets.key as string, aiKeyContext(row));
 
 /** A procedure of the management API, as the admin's API key. */
 const rpc = async (path: string, body: unknown) => {
@@ -88,20 +129,9 @@ beforeAll(async () => {
     response.end(JSON.stringify({ data: [{ b64_json: image.toString('base64') }] }));
   });
   await new Promise<void>((resolve) => fake.listen(0, '127.0.0.1', resolve));
-  const fakeHost = `127.0.0.1:${(fake.address() as AddressInfo).port}`;
+  fakeHost = `127.0.0.1:${(fake.address() as AddressInfo).port}`;
 
-  api = requireManagement(
-    await bootstrap({
-      database: { url: db.url },
-      auth: { secret: 'ai-plugin-secret-0123456789abcdef' },
-      fieldTypes: builtinFieldTypes,
-      contentTypes: [],
-      logLevel: 'silent',
-      storage: { driver: 'local', local: { path: join(dir, 'files') }, maxFileSize: 10_000_000 },
-      server: { rateLimit: false, scopes: ['rpc', 'auth', 'uploads', 'media'] },
-      plugins: [aiPlugin({ allowedHosts: [fakeHost] })],
-    }),
-  );
+  api = requireManagement(await bootstrap(config()));
   app = await createApp(api);
 
   const admin = await api.repos.users.create({
@@ -224,9 +254,36 @@ describe('the AI plugin on a booted instance', () => {
       const [copy] = await aiRepos(api.repos).listProvidersBySpace(result.spaceId);
       const [source] = await aiRepos(api.repos).listProvidersBySpace(spaceId);
       expect(copy?.id).not.toBe(source?.id);
-      expect(copy).toMatchObject({ enabled: true, apiKey: source?.apiKey, apiKeyHint: '-key' });
+      expect(copy).toMatchObject({ enabled: true, apiKeyHint: '-key' });
+      // SEC-L4: bound to its space, so encrypted again for the copy.
+      expect(copy?.apiKey).not.toBe(source?.apiKey);
+      expect(copy && keyIn(copy)).toBe('sk-local-key');
     } finally {
       await restore();
+    }
+  });
+
+  it('SEC-M9 rotates provider keys stored before SECRETS_KEY', async () => {
+    const [provider] = await aiRepos(api.repos).listProvidersBySpace(spaceId);
+    if (!provider) throw new Error('no provider');
+    const before = provider.apiKey;
+    await aiRepos(api.repos).setProviderKey(provider.id, legacyValue('sk-old-key'));
+    try {
+      await expect(ai().ai.testProvider(spaceId, 'custom:local')).rejects.toMatchObject({
+        key: 'secret.rotationPending',
+      });
+      expect(await rotateStoredSecrets(config(), AUTH_SECRET)).toContainEqual({
+        name: 'ai.providers',
+        rotated: 1,
+      });
+      expect(await rotateStoredSecrets(config(), AUTH_SECRET)).toContainEqual({
+        name: 'ai.providers',
+        rotated: 0,
+      });
+      const [rotated] = await aiRepos(api.repos).listProvidersBySpace(spaceId);
+      expect(rotated && keyIn(rotated)).toBe('sk-old-key');
+    } finally {
+      await aiRepos(api.repos).setProviderKey(provider.id, before as string);
     }
   });
 

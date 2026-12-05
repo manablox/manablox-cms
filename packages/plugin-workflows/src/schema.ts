@@ -139,6 +139,7 @@ function graphSchemas(ref: z.ZodString) {
       action: z.string().max(120),
       config: z.record(z.string(), z.unknown()).default({}),
       credentialId: reference,
+      signingCredentialId: reference,
     }),
     z.object({ ...nodeBase, kind: z.literal('condition'), ...workflowRuleSetSchema.shape }),
     z.object({

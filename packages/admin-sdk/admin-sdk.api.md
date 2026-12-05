@@ -1100,6 +1100,7 @@ type __VLS_Props = {
     label: string;
     namePlaceholder?: string | undefined;
     valuePlaceholder?: string | undefined;
+    secret?: boolean | undefined;
 };
 type __VLS_ModelProps = {
     modelValue: Entry[];
@@ -3921,6 +3922,7 @@ export declare const useSessionStore: import("pinia").SetupStoreDefinition<"sess
         image: string | null;
         role: string;
         emailVerified: boolean;
+        hasPassword: boolean;
         twoFactor: {
             enabled: boolean;
             available: boolean;
@@ -4102,6 +4104,7 @@ export declare const useSessionStore: import("pinia").SetupStoreDefinition<"sess
         image: string | null;
         role: string;
         emailVerified: boolean;
+        hasPassword: boolean;
         twoFactor: {
             enabled: boolean;
             available: boolean;
@@ -4157,6 +4160,7 @@ export declare const useSessionStore: import("pinia").SetupStoreDefinition<"sess
         image: string | null;
         role: string;
         emailVerified: boolean;
+        hasPassword: boolean;
         twoFactor: {
             enabled: boolean;
             available: boolean;

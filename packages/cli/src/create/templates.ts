@@ -21,6 +21,9 @@ import { hostFromDomain, originFromDomain } from './options.js';
 
 export interface Secrets {
   authSecret: string;
+  /** `SECRETS_KEY`: encrypts credentials, SSO and AI keys at rest. */
+  secretsKey: string;
+  mediaSigningSecret: string;
   /** What the first account signs up with, on the admin's `/install?token=` link. */
   setupToken: string;
   postgresPassword: string;
@@ -345,6 +348,8 @@ function instanceTokens(
     __TYPES_NODE_VERSION__: VERSIONS['@types/node'],
     __TYPESCRIPT_VERSION__: VERSIONS.typescript,
     __AUTH_SECRET__: secrets.authSecret,
+    __SECRETS_KEY__: secrets.secretsKey,
+    __MEDIA_SIGNING_SECRET__: secrets.mediaSigningSecret,
     __SETUP_TOKEN__: secrets.setupToken,
     __POSTGRES_PASSWORD__: secrets.postgresPassword,
     __DATABASE_OWNER_PASSWORD__: secrets.databaseOwnerPassword,
@@ -355,6 +360,8 @@ function instanceTokens(
 
 const blankSecrets: Tokens = {
   __AUTH_SECRET__: '',
+  __SECRETS_KEY__: '',
+  __MEDIA_SIGNING_SECRET__: '',
   __SETUP_TOKEN__: '',
   __POSTGRES_PASSWORD__: '',
   __DATABASE_OWNER_PASSWORD__: '',

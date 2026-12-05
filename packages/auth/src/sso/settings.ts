@@ -50,7 +50,7 @@ export async function providerSettings(
     defaultGrants,
   };
   if (input.oidc) {
-    const oidc = await oidcConfig(ctx, input.oidc, before);
+    const oidc = await oidcConfig(ctx, providerId, input.oidc, before);
     return { ...common, issuer: oidc.issuer, oidcConfig: JSON.stringify(oidc), samlConfig: null };
   }
   const saml = await samlConfig(ctx, providerId, input.saml as SsoSamlInput, before);

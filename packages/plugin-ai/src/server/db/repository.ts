@@ -6,7 +6,7 @@ import {
   type Pagination,
   Repository,
 } from '@manablox/db';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import type {
   AiCustomConfig,
   AiGenerationKind,
@@ -85,6 +85,18 @@ export class AiRepository extends Repository<AiTables> {
       aiProviders,
       and(eq(aiProviders.spaceId, spaceId), eq(aiProviders.kind, kind), eq(aiProviders.slug, slug)),
     );
+  }
+
+  /** Every provider that stores a key, in every space. */
+  listProvidersWithKey(): Promise<AiProviderRow[]> {
+    const { aiProviders } = this.t;
+    return this.db.select().from(aiProviders).where(isNotNull(aiProviders.apiKey));
+  }
+
+  /** Replaces a stored key, leaving its hint. */
+  async setProviderKey(id: string, apiKey: string): Promise<void> {
+    const { aiProviders } = this.t;
+    await this.db.update(aiProviders).set({ apiKey }).where(eq(aiProviders.id, id));
   }
 
   findProviderById(id: string): Promise<AiProviderRow | null> {

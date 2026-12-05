@@ -73,7 +73,11 @@ export const SETUP_TOKEN_HEADER = 'x-manablox-setup-token';
 export const MIN_SETUP_TOKEN_LENGTH = 32;
 
 export interface AuthConfig {
-  secret: string;
+  /**
+   * Signs sessions (`AUTH_SECRET`); the management API needs it. Outside production a key the
+   * config leaves out (`secrets.key`, `media.signingSecret`) is derived from it.
+   */
+  secret?: string;
   baseUrl?: string;
   trustedOrigins?: string[];
   emailAndPassword?: boolean;
@@ -83,6 +87,17 @@ export interface AuthConfig {
    * the first start makes one, keeps only its hash and logs the setup link with it once.
    */
   setupToken?: string;
+}
+
+/** Shortest secret production accepts, for `auth.secret`, `secrets.key` and the signing keys. */
+export const MIN_SECRET_LENGTH = 32;
+
+export interface SecretsConfig {
+  /**
+   * Encrypts credentials, SSO keys and AI keys at rest (`SECRETS_KEY`); only the management
+   * API needs it. Changing it makes the stored values unreadable.
+   */
+  key?: string;
 }
 
 export interface CacheConfig {
@@ -161,7 +176,8 @@ export interface ManabloxConfig {
   graphql?: GraphQLConfig;
   storage?: StorageConfig;
   media?: MediaConfig;
-  auth: AuthConfig;
+  auth?: AuthConfig;
+  secrets?: SecretsConfig;
   cache?: CacheConfig;
   mail?: MailConfig;
   push?: PushConfig;
@@ -199,6 +215,8 @@ export interface ResolvedConfig {
   storage: StorageConfig;
   media: Required<Omit<MediaConfig, 'signingSecret'>> & Pick<MediaConfig, 'signingSecret'>;
   auth: AuthConfig;
+  /** Without `key` on a public instance, which stores no secrets. */
+  secrets: SecretsConfig;
   cache: Required<Omit<CacheConfig, 'redisUrl'>> & Pick<CacheConfig, 'redisUrl'>;
   mail: ResolvedMailConfig;
   push: PushConfig;
@@ -279,6 +297,7 @@ export function resolveConfig(config: ManabloxConfig): ResolvedConfig {
     },
     // Pins the cookie origin; better-auth would otherwise guess it per request.
     auth: { baseUrl: server.publicUrl, ...config.auth },
+    secrets: { ...config.secrets },
     cache: {
       enabled: config.cache?.enabled ?? true,
       ttl: config.cache?.ttl ?? 60,
@@ -377,6 +396,7 @@ function resolveServer(config: ManabloxConfig, plugins: readonly ManabloxPlugin[
     // A wildcard origin is never credentialed; browsers would refuse it.
     cors: config.server?.cors ?? { origin: '*' as const, credentials: false },
     rateLimit: config.server?.rateLimit ?? { window: 60_000, max: 600 },
+    maxBodyBytes: config.server?.maxBodyBytes ?? 5 * 1024 * 1024,
     ...trustedProxiesOf(config.server?.trustedProxies),
     clientIpHeader: (config.server?.clientIpHeader ??
       envClientIpHeader() ??
@@ -502,7 +522,7 @@ export function validateConfig(config: ManabloxConfig): void {
   else if (!databaseDialect(config.database.url)) {
     collector.add('config.database.urlUnsupported', ['database', 'url']);
   }
-  if (!config.auth?.secret) collector.add('config.auth.secretMissing', ['auth', 'secret']);
+  validateSecrets(config, collector);
   const setupToken = config.auth?.setupToken;
   if (setupToken !== undefined && setupToken.length < MIN_SETUP_TOKEN_LENGTH) {
     collector.add('config.auth.setupTokenTooShort', ['auth', 'setupToken'], {
@@ -511,6 +531,50 @@ export function validateConfig(config: ManabloxConfig): void {
   }
 
   collector.throwIfAny('config.invalid');
+}
+
+/** Example values from docs and dev setups; production refuses them as secrets. */
+const EXAMPLE_SECRETS = new Set([
+  'dev-secret-not-for-production',
+  'dev-forms-secret-not-for-production',
+  'better-auth-secret-12345678901234567890',
+  'change-me',
+  'changeme',
+  'secret',
+]);
+
+/**
+ * Production sets every key itself, each at least 32 characters, no example and none twice:
+ * a leaked one then opens only what it is for. Outside production a missing key is derived
+ * from `auth.secret`.
+ */
+function validateSecrets(config: ManabloxConfig, collector: ValidationCollector): void {
+  const production = process.env.NODE_ENV === 'production';
+  const management = (config.server?.mode ?? 'management') === 'management';
+  const authSecret = config.auth?.secret;
+  if (management && !authSecret) collector.add('config.auth.secretMissing', ['auth', 'secret']);
+  const derivable = !production && Boolean(authSecret);
+  if (management && !config.secrets?.key && !derivable) {
+    collector.add('config.secrets.keyMissing', ['secrets', 'key']);
+  }
+  if (!config.media?.signingSecret && !derivable) {
+    collector.add('config.media.signingSecretMissing', ['media', 'signingSecret']);
+  }
+  if (!production) return;
+
+  const given: Array<[path: [string, string], value: string]> = [];
+  if (authSecret) given.push([['auth', 'secret'], authSecret]);
+  if (config.secrets?.key) given.push([['secrets', 'key'], config.secrets.key]);
+  if (config.media?.signingSecret) {
+    given.push([['media', 'signingSecret'], config.media.signingSecret]);
+  }
+  for (const [index, [path, value]] of given.entries()) {
+    if (value.length < MIN_SECRET_LENGTH || EXAMPLE_SECRETS.has(value.trim().toLowerCase())) {
+      collector.add('config.secret.weak', path, { min: MIN_SECRET_LENGTH });
+    }
+    const same = given.slice(0, index).find(([, other]) => other === value);
+    if (same) collector.add('config.secret.reused', path, { other: same[0].join('.') });
+  }
 }
 
 /** The local driver's directory by default. */

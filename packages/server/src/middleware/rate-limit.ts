@@ -14,6 +14,8 @@ declare module 'hono' {
   interface ContextVariableMap {
     /** The rule `principal()` counts once the caller is known. */
     rateLimitDeferred?: { rule: RateLimitRuleName; fallback: RateRule | null | undefined };
+    /** The rule a refused API key counts against, per address, once `principal()` knows. */
+    rateLimitRefusedKey?: { rule: RateLimitRuleName; fallback: RateRule | null | undefined };
   }
 }
 

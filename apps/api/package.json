@@ -21,6 +21,7 @@
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
     "migrate": "tsx src/cli/migrate.ts",
+    "secrets:rotate": "tsx src/cli/rotate-secrets.ts",
     "serve:core-only": "tsx src/cli/serve-core-only.ts",
     "serve:runtime-plugins": "tsx src/cli/serve-runtime-plugins.ts",
     "typecheck": "tsc --noEmit && tsc -p scripts/tsconfig.json",

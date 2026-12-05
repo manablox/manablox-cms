@@ -39,6 +39,7 @@ export const shapeGraph = {
       action: 'transform.json',
       config: { template: '{}' },
       credentialId: null,
+      signingCredentialId: null,
     },
   ],
   edges: [{ id: 'e1', from: WORKFLOW_TRIGGER_ID, fromPort: 'out', to: 'n1', guard: null }],

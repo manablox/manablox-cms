@@ -62,6 +62,7 @@ const action = (type: string, enabled: boolean): WorkflowActionNode => ({
   action: type,
   config: {},
   credentialId: null,
+  signingCredentialId: null,
   enabled,
   continueOnError: false,
   join: 'any',
@@ -158,5 +159,22 @@ describe('NodeInspector plugin forms', () => {
     await flushPromises();
     expect(wrapper.find('[data-fancy]').exists()).toBe(false);
     expect(wrapper.text()).toContain('Recipient');
+  });
+});
+
+describe('SEC-M20 NodeInspector credential slots', () => {
+  it('offers a signing secret only for an action that signs', () => {
+    const meta = (type: string, signing: boolean) => ({
+      type,
+      label: type,
+      fields: [],
+      credential: { kinds: ['bearer', 'headers'], required: false },
+      signing,
+    });
+    const signs = inspect(action('acme.call', true), { actions: [meta('acme.call', true)] });
+    expect(signs.text()).toContain('Signing secret');
+    const plain = inspect(action('acme.call', true), { actions: [meta('acme.call', false)] });
+    expect(plain.text()).toContain('Credential');
+    expect(plain.text()).not.toContain('Signing secret');
   });
 });

@@ -90,6 +90,7 @@ export function stubContext(overrides: Partial<RpcContext> = {}): RpcContext {
       countByRole: vi.fn(),
       listMembersBySpace: vi.fn(),
       listMembershipsWithSpaces: vi.fn(),
+      findPasswordHash: vi.fn(async () => 'stored-hash'),
       findSpaceRole: vi.fn(),
       grant: vi.fn(),
       revoke: vi.fn(),
@@ -158,7 +159,7 @@ export function stubContext(overrides: Partial<RpcContext> = {}): RpcContext {
       setPolicy: vi.fn(),
     },
     invitations: {},
-    emailVerification: { requestChange: vi.fn(), confirm: vi.fn() },
+    emailVerification: { requestChange: vi.fn(), confirm: vi.fn(), revert: vi.fn() },
     media: {},
     // Tag reads answer empty unless a test wires them.
     tags: {

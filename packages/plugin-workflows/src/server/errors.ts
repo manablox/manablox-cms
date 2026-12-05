@@ -86,6 +86,9 @@ export const workflowErrors: Record<PluginErrorKey, PluginErrorSpec> = {
   'plugins.workflows.action.credentialKind': {
     message: 'That credential is not the kind this action needs.',
   },
+  'plugins.workflows.action.signingUnsupported': {
+    message: 'This action signs nothing, so it takes no signing credential.',
+  },
   'plugins.workflows.reference.unknownNode': { message: 'No node goes by that name.' },
   'plugins.workflows.reference.notUpstream': {
     message: 'That node does not run before this one, so it has nothing to give it yet.',
@@ -115,6 +118,16 @@ export const workflowErrors: Record<PluginErrorKey, PluginErrorSpec> = {
     message: 'Enter a full http(s) address to start from.',
   },
   'plugins.workflows.node.content.typeRequired': { message: 'Pick the type of document to write.' },
+  'plugins.workflows.node.content.publishForbidden': {
+    kind: 'forbidden',
+    message:
+      'The node "{node}" publishes documents you may not publish. Switch off "Publish it straight away", or ask someone who may publish them to save this workflow.',
+  },
+  'plugins.workflows.node.content.publishAnyType': {
+    kind: 'forbidden',
+    message:
+      'The node "{node}" takes its document type from the run, so publishing from it needs the right to publish every type. Pick a type, or switch off "Publish it straight away".',
+  },
   'plugins.workflows.node.content.idRequired': { message: 'Say which document to update.' },
   'plugins.workflows.node.transform.templateInvalid': { message: 'That is not valid JSON.' },
   'plugins.workflows.node.mail.fromRequired': {
@@ -167,6 +180,13 @@ export const workflowErrors: Record<PluginErrorKey, PluginErrorSpec> = {
   },
   'plugins.workflows.run.requestFailed': { message: '{method} {url} failed: {reason}' },
   'plugins.workflows.run.httpStatus': { message: '{method} {url} answered with HTTP {status}.' },
+  'plugins.workflows.run.signingEmpty': {
+    message: 'The signing credential "{name}" holds no secret yet; fill it in under credentials.',
+  },
+  'plugins.workflows.run.plaintextSecret': {
+    message:
+      'This node keeps a secret in its settings from before credentials held it; run `manablox secrets rotate` to move it into a credential.',
+  },
   'plugins.workflows.run.serviceStatus': {
     message: '{service} answered with HTTP {status}: {reason}',
   },
@@ -185,6 +205,10 @@ export const workflowErrors: Record<PluginErrorKey, PluginErrorSpec> = {
   'plugins.workflows.node.email.subjectRequired': { message: 'A subject is required.' },
   'plugins.workflows.node.http.urlInvalid': { message: 'Enter a full http(s) address.' },
   'plugins.workflows.node.http.headerNameInvalid': { message: 'That is not a valid header name.' },
+  'plugins.workflows.node.http.headerSecret': {
+    message:
+      'A header that carries a secret goes into a "Request headers" credential, not into the settings.',
+  },
   'plugins.workflows.node.push.recipientRequired': { message: 'Pick who should be notified.' },
   'plugins.workflows.node.push.titleRequired': { message: 'A title is required.' },
   'plugins.workflows.node.condition.rulesRequired': { message: 'Add at least one rule.' },

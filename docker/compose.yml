@@ -7,9 +7,18 @@ name: manablox
 #
 #   IMAGE_PREFIX=ghcr.io/manablox IMAGE_TAG=0.50.0 docker compose pull && ... up -d
 
-# Two database roles: the owner runs the migrations and owns the schema, the app role is
-# what the CMS logs in as. It cannot change tables or delete audit entries. The init script
-# creates both on the first start; see https://dev.manablox.io/deployment/database-roles/.
+# Three database roles: the owner runs the migrations and owns the schema; the app role is
+# what the management API logs in as, and it cannot change tables or delete audit entries;
+# `manablox_public` only reads, for the public API and the site. Only the migrate step gets
+# the owner's credentials. The init scripts create the roles on the first start; see
+# https://dev.manablox.io/deployment/database-roles/.
+#
+# One secret per purpose, each 32 characters or more and all different (`openssl rand
+# -base64 48`): AUTH_SECRET signs sessions and stays on the api; SECRETS_KEY encrypts
+# credentials, SSO and AI keys and stays on the api too; MEDIA_SIGNING_SECRET signs image
+# URLs for every process; SITE_SECRET is shared by the api and the site. An instance from
+# before SECRETS_KEY encrypts its stored secrets again once:
+#   docker compose run --rm api node apps/api/dist/rotate-secrets.js
 x-app-database-url: &app-database-url postgres://${DATABASE_APP_USER:-manablox_app}:${DATABASE_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-manablox}
 x-owner-database-url: &owner-database-url postgres://${DATABASE_OWNER_USER:-manablox_owner}:${DATABASE_OWNER_PASSWORD}@postgres:5432/${POSTGRES_DB:-manablox}
 
@@ -26,6 +35,7 @@ services:
       DATABASE_OWNER_PASSWORD: ${DATABASE_OWNER_PASSWORD:?set DATABASE_OWNER_PASSWORD}
       DATABASE_APP_USER: ${DATABASE_APP_USER:-manablox_app}
       DATABASE_APP_PASSWORD: ${DATABASE_APP_PASSWORD:?set DATABASE_APP_PASSWORD}
+      POSTGRES_PUBLIC_PASSWORD: ${POSTGRES_PUBLIC_PASSWORD:?set POSTGRES_PUBLIC_PASSWORD}
     volumes:
       - postgres-data:/var/lib/postgresql
       - ./postgres-init:/docker-entrypoint-initdb.d:ro
@@ -74,9 +84,10 @@ services:
       migrate: { condition: service_completed_successfully }
     environment:
       DATABASE_URL: *app-database-url
-      MIGRATION_DATABASE_URL: *owner-database-url
       REDIS_URL: redis://valkey:6379
       AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET}
+      SECRETS_KEY: ${SECRETS_KEY:?set SECRETS_KEY}
+      MEDIA_SIGNING_SECRET: ${MEDIA_SIGNING_SECRET:?set MEDIA_SIGNING_SECRET}
       PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL}
       CORS_ORIGINS: ${CORS_ORIGINS:?set CORS_ORIGINS}
       STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
@@ -86,6 +97,8 @@ services:
       # forwards form submissions with. Both stay empty without designed sites.
       SITE_URL: ${SITE_URL:-}
       SITE_FORMS_SECRET: ${SITE_FORMS_SECRET:-}
+      # Signs the share links the site process checks; share links are off while it is empty.
+      SITE_SECRET: ${SITE_SECRET:-}
       # Private-network hosts a self-hosted AI provider may reach, as `host` or `host:port`.
       AI_ALLOWED_HOSTS: ${AI_ALLOWED_HOSTS:-}
       # Private hosts any outgoing call may reach (a self-hosted SMTP server for workflow mail).
@@ -110,7 +123,7 @@ services:
 
   # The public delivery API: same image, different entrypoint and a locked config.
   # It mounts no auth, no RPC and no upload route, so it needs neither CORS origins nor
-  # a session-capable secret beyond the one that signs media URLs.
+  # any secret beyond the one that signs media URLs.
   public-api:
     build:
       context: ..
@@ -123,11 +136,10 @@ services:
       valkey: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
     environment:
-      # A read-only role is the last defence if any of the hardening above is bypassed.
-      # See https://dev.manablox.io/delivery/public-api/#a-read-only-database-role for the grant.
-      DATABASE_URL: ${PUBLIC_DATABASE_URL:-postgres://${DATABASE_APP_USER:-manablox_app}:${DATABASE_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-manablox}}
+      # The read-only role: the last defence if any of the hardening above is bypassed.
+      DATABASE_URL: ${PUBLIC_DATABASE_URL:-postgres://manablox_public:${POSTGRES_PUBLIC_PASSWORD}@postgres:5432/${POSTGRES_DB:-manablox}}
       REDIS_URL: redis://valkey:6379
-      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET}
+      MEDIA_SIGNING_SECRET: ${MEDIA_SIGNING_SECRET:?set MEDIA_SIGNING_SECRET}
       PUBLIC_URL: ${PUBLIC_API_URL:?set PUBLIC_API_URL}
       MANABLOX_SPACE: ${PUBLIC_SPACE:-}
       MANABLOX_SPACE_ID: ${PUBLIC_SPACE_ID:-}
@@ -159,10 +171,12 @@ services:
       valkey: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
     environment:
-      # Like the public API it only reads, so a read-only role is enough.
-      DATABASE_URL: ${SITE_DATABASE_URL:-postgres://${DATABASE_APP_USER:-manablox_app}:${DATABASE_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-manablox}}
+      # Like the public API it only reads, as the read-only role.
+      DATABASE_URL: ${SITE_DATABASE_URL:-postgres://manablox_public:${POSTGRES_PUBLIC_PASSWORD}@postgres:5432/${POSTGRES_DB:-manablox}}
       REDIS_URL: redis://valkey:6379
-      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET}
+      MEDIA_SIGNING_SECRET: ${MEDIA_SIGNING_SECRET:?set MEDIA_SIGNING_SECRET}
+      # Checks share links and signs its password cookies and form tokens.
+      SITE_SECRET: ${SITE_SECRET:?set SITE_SECRET}
       PUBLIC_URL: ${SITE_URL:-http://localhost:3003}
       # The admin's origin: the only page allowed to frame the design canvas.
       SITE_EDITOR_ORIGIN: ${SITE_EDITOR_ORIGIN:-}

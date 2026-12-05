@@ -14,6 +14,8 @@ interface AuthMails {
   setPassword: LinkMail;
   /** Confirms an address; `email` is the one being confirmed. */
   verifyEmail: LinkMail & { email: string; change: boolean };
+  /** To the old address once a change applied; `email` is the new one, `url` undoes it. */
+  emailChanged: LinkMail & { email: string };
   invite: {
     /** Who sent it. */
     inviter: string;
@@ -82,6 +84,21 @@ const TEMPLATES: Record<string, Templates> = {
         '',
         `The link works once and expires ${formatDate(expiresAt, locale)}.`,
         'If you did not ask for this, ignore this mail; nothing changes.',
+      ].join('\n'),
+    }),
+    emailChanged: ({ name, email, url, expiresAt, locale }) => ({
+      subject: 'The email address of your Manablox account was changed',
+      text: [
+        `Hello ${name},`,
+        '',
+        `Your Manablox account now signs in with ${email} instead of this address.`,
+        'If you did this, there is nothing to do.',
+        '',
+        'If you did not, open this link: it puts this address back and signs the account out everywhere. Then choose a new password.',
+        '',
+        url,
+        '',
+        `The link works once and expires ${formatDate(expiresAt, locale)}.`,
       ].join('\n'),
     }),
     invite: ({ inviter, spaces, url, expiresAt, locale }) => ({

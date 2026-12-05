@@ -11,6 +11,7 @@ export function defineMenuRefs(builder: Builder) {
       id: t.exposeID('id'),
       name: t.exposeString('name'),
       machineName: t.exposeString('machineName'),
+      /** Priced as the whole menu: it is read at once, its nested entries included. */
       items: t.field({ type: [menuItemRef], resolve: (menu) => menu.items }),
     }),
   });
@@ -35,7 +36,12 @@ export function implementMenuItem(
         nullable: true,
         resolve: (item) => item.content,
       }),
-      children: t.field({ type: [menuItemRef], resolve: (item) => item.children }),
+      // Counted in `Menu.items`, so nesting does not multiply the menu again.
+      children: t.field({
+        type: [menuItemRef],
+        extensions: { listSize: 1 },
+        resolve: (item) => item.children,
+      }),
     }),
   });
 }

@@ -3,7 +3,7 @@ import { DiscoveryError, discoverOIDCConfig } from '@better-auth/sso';
 import { ManabloxError } from '@manablox/core';
 import { assertAllowedUrl, encryptSecret } from '@manablox/core/node';
 import type { SsoProviderRow } from '@manablox/db';
-import { invalid, type SsoContext } from './context.js';
+import { invalid, type SsoContext, ssoSecretContext } from './context.js';
 import { httpUrl, parseJson, type StoredOidc } from './stored.js';
 import { DEFAULT_OIDC_SCOPES, type SsoOidcInput } from './types.js';
 
@@ -11,6 +11,7 @@ const DISCOVERY_TIMEOUT_MS = 10_000;
 
 export async function oidcConfig(
   ctx: SsoContext,
+  providerId: string,
   input: SsoOidcInput,
   before: SsoProviderRow | null,
 ): Promise<StoredOidc> {
@@ -26,7 +27,11 @@ export async function oidcConfig(
   if (!clientId) throw invalid([{ key: 'sso.clientId.required', path: ['oidc', 'clientId'] }]);
   const previous = parseJson<Partial<StoredOidc>>(before?.oidcConfig ?? null);
   const clientSecret = input.clientSecret?.trim()
-    ? encryptSecret(input.clientSecret.trim(), ctx.secret)
+    ? encryptSecret(
+        input.clientSecret.trim(),
+        ctx.secret,
+        ssoSecretContext(providerId, 'clientSecret'),
+      )
     : previous?.clientSecret;
   if (!clientSecret) {
     throw invalid([{ key: 'sso.clientSecret.required', path: ['oidc', 'clientSecret'] }]);
@@ -44,6 +49,7 @@ export async function oidcConfig(
     ]);
   }
   const scopes = (input.scopes ?? []).map((scope) => scope.trim()).filter(Boolean);
+  const verifiedClaim = input.verifiedClaim?.trim();
   return {
     issuer,
     clientId,
@@ -56,6 +62,7 @@ export async function oidcConfig(
     tokenEndpointAuthentication: found.tokenEndpointAuthentication,
     pkce: true,
     scopes: scopes.length > 0 ? [...new Set(scopes)] : DEFAULT_OIDC_SCOPES,
+    ...(verifiedClaim ? { verifiedClaim } : {}),
   };
 }
 

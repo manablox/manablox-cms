@@ -1,4 +1,5 @@
-import { type AuthConfig, type ErrorKey, RESOLVED_IP_HEADER } from '@manablox/core';
+import { randomBytes } from 'node:crypto';
+import { type AuthConfig, type ErrorKey, ManabloxError, RESOLVED_IP_HEADER } from '@manablox/core';
 import type { Manablox } from '@manablox/core/node';
 import { systemActor } from '@manablox/core/node';
 import type { DatabaseHandle, Repositories } from '@manablox/db';
@@ -51,6 +52,8 @@ export interface AuthCallbacks {
   twoFactor?: TwoFactorService | undefined;
   /** SSO providers, their sign-in rules and the accounts they create. */
   sso?: SsoService | undefined;
+  /** `secrets.key`, which decrypts the SSO provider secrets the adapter reads. */
+  secretsKey?: string | undefined;
 }
 
 /** The SSO provider an SSO route serves, from its path. */
@@ -67,16 +70,18 @@ export function createAuth(
   const resets = callbacks.passwordResets;
   const sso = callbacks.sso;
   const auth = betterAuth({
-    secret: config.secret,
+    // Public modes have no `auth.secret` and read no sessions: a throwaway secret keeps every
+    // session cookie unverifiable there, where better-auth would fall back to its default.
+    secret: config.secret || randomBytes(32).toString('base64url'),
     ...(config.baseUrl ? { baseURL: config.baseUrl } : {}),
     trustedOrigins: config.trustedOrigins ?? [],
-    database: authDatabase(config, database),
+    database: authDatabase(database, callbacks.secretsKey ?? ''),
     emailAndPassword: emailAndPassword(config, resets),
 
     session: {
       expiresIn: config.sessionMaxAge ?? 60 * 60 * 24 * 7,
       updateAge: 60 * 60 * 24,
-      cookieCache: { enabled: true, maxAge: 60 * 5 },
+      // No cookie cache: every request reads the session, so a revoked one ends at once.
       additionalFields: {
         ssoProviderId: { type: 'string', required: false, input: false },
       },
@@ -119,8 +124,8 @@ export function createAuth(
 
 /** The Drizzle adapter; SSO provider rows carry their client secret encrypted. */
 function authDatabase(
-  config: AuthConfig,
   database: Pick<DatabaseHandle, 'kind' | 'db' | 'tables'>,
+  secretsKey: string,
 ) {
   const { tables } = database;
   return withSsoSecrets(
@@ -138,7 +143,7 @@ function authDatabase(
       // The `sso` plugin resolves users inside a transaction.
       transaction: true,
     }),
-    config.secret,
+    secretsKey,
   );
 }
 
@@ -242,6 +247,27 @@ function passwordResetStatus(resets: PasswordResetService | undefined) {
   } satisfies BetterAuthPlugin;
 }
 
+/** Addresses whose refused key was audited this minute; bounded, so a flood cannot grow it. */
+const auditedRefusals = { minute: -1, addresses: new Set<string>() };
+const MAX_AUDITED_ADDRESSES = 10_000;
+
+/**
+ * Whether a refused key from this address is the first this minute. Made-up keys each have a
+ * prefix of their own, so it goes by address, not key.
+ */
+function firstRefusalThisMinute(headers: Headers): boolean {
+  const minute = Math.floor(Date.now() / 60_000);
+  if (minute !== auditedRefusals.minute) {
+    auditedRefusals.minute = minute;
+    auditedRefusals.addresses.clear();
+  }
+  const address = headers.get(RESOLVED_IP_HEADER) ?? 'unknown';
+  if (auditedRefusals.addresses.has(address)) return false;
+  if (auditedRefusals.addresses.size >= MAX_AUDITED_ADDRESSES) return false;
+  auditedRefusals.addresses.add(address);
+  return true;
+}
+
 /** The public prefix of a refused key, never the secret. */
 function keyHint(presented: string): string {
   const parsed = parseApiKey(presented);
@@ -259,19 +285,22 @@ export async function resolvePrincipal(
   apiKeys?: ApiKeyService,
   twoFactorPolicy?: Pick<TwoFactorService, 'pending'>,
 ): Promise<Principal | null> {
-  // `x-api-key` takes precedence over the session.
+  // `x-api-key` takes precedence over the session; a refused one never falls back to it.
   const presented = headers.get('x-api-key');
   if (presented && apiKeys) {
     const principal = await apiKeys.resolve(presented);
     if (principal) return principal;
-    // Audit refused keys; `record` never throws and is not awaited.
-    void repos.audit.record({
-      actor: { kind: 'system', id: null, label: 'api key', detail: requestDetail(headers) },
-      action: 'apiKey.rejected',
-      targetKind: 'apiKey',
-      targetId: null,
-      targetLabel: keyHint(presented),
-    });
+    // Audited once per address and minute; `record` never throws and is not awaited.
+    if (firstRefusalThisMinute(headers)) {
+      void repos.audit.record({
+        actor: { kind: 'system', id: null, label: 'api key', detail: requestDetail(headers) },
+        action: 'apiKey.rejected',
+        targetKind: 'apiKey',
+        targetId: null,
+        targetLabel: keyHint(presented),
+      });
+    }
+    throw ManabloxError.unauthorized('auth.apiKey.invalid');
   }
 
   const session = await auth.api.getSession({ headers });
@@ -295,12 +324,14 @@ export async function resolvePrincipal(
     };
   }
 
+  const createdAt = (session.session as { createdAt?: Date | string } | undefined)?.createdAt;
   return {
     userId: session.user.id,
     email: session.user.email,
     role: principal.role,
     spaces: principal.spaces,
     permissions: principal.permissions,
+    ...(createdAt ? { signedInAt: new Date(createdAt) } : {}),
   };
 }
 

@@ -262,6 +262,8 @@ describe('SSO settings', () => {
         clientId: 'corp-client',
         clientSecret: 'corp-secret',
         scopes: [],
+        // Empty: email_verified is read.
+        verifiedClaim: '',
       },
     });
   });

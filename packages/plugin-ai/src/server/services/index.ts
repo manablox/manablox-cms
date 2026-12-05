@@ -34,10 +34,10 @@ export function aiServices(options: AiOptions) {
   return (context: PluginServicesContext): AiServices => {
     const { manablox, repos, plugin } = context;
     const { core } = plugin;
-    // Keys are encrypted with the instance secret; media generation runs on the queue, or
-    // without one within the request, which then answers with the result.
+    // Keys are encrypted with `secrets.key`; media generation runs on the queue, or without
+    // one within the request, which then answers with the result.
     const ai = new AiService(manablox, repos, core.media, {
-      secret: manablox.config.auth.secret,
+      secret: manablox.config.secrets.key ?? '',
       ...(plugin.jobs.inline
         ? {}
         : {

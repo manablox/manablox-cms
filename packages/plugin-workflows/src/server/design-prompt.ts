@@ -146,9 +146,11 @@ function describeAction(action: WorkflowActionMeta): string {
       return `${field.name} (${field.kind}${options}${field.required ? ', required' : ''})`;
     })
     .join(', ');
-  const credential = action.credential
-    ? ` Credential: ${action.credential.required ? 'required' : 'optional'}, of kind ${action.credential.kinds.join(' or ')}.`
-    : '';
+  const credential =
+    (action.credential
+      ? ` Credential: ${action.credential.required ? 'required' : 'optional'}, of kind ${action.credential.kinds.join(' or ')}.`
+      : '') +
+    (action.signing ? ' Signing credential: optional, of kind signing ("signingCredential").' : '');
   const outputs = action.outputPaths.length
     ? ` Outputs: ${action.outputPaths.map((path) => path.path).join(', ')}.`
     : '';

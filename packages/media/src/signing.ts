@@ -1,5 +1,4 @@
-import { createHmac } from 'node:crypto';
-import { sameSignature } from '@manablox/core/node';
+import { sameSignature, signFor } from '@manablox/core/node';
 
 export interface TransformRequest {
   assetId: string;
@@ -7,12 +6,16 @@ export interface TransformRequest {
   format: string;
 }
 
-/** Signs a transform so only CMS-issued resize URLs are honoured. */
+/**
+ * Signs a transform so only CMS-issued resize URLs are honoured, under a key derived for this
+ * purpose alone.
+ */
 export function signTransform(secret: string, request: TransformRequest): string {
-  return createHmac('sha256', secret)
-    .update(`${request.assetId}:${request.preset}:${request.format}`)
-    .digest('base64url')
-    .slice(0, 32);
+  return signFor(
+    secret,
+    'manablox:media-transform',
+    `${request.assetId}:${request.preset}:${request.format}`,
+  ).slice(0, 32);
 }
 
 export function verifyTransform(

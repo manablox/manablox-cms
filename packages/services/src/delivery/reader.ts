@@ -20,7 +20,12 @@ import { applyReadPermissions, readRestrictedFields } from '../content/permissio
 import { hasReadHooks, runBeforeList, runReadHooks } from '../content/read-hooks.js';
 import { defaultLocaleOf, type Loaders } from '../loaders.js';
 import type { MenuService, PublicMenu, PublicMenuItem } from '../menu.service.js';
-import { type PublicListArgs, toPublicListQuery } from '../public-query.js';
+import {
+  PUBLIC_LIST_DEFAULT_LIMIT,
+  PUBLIC_LIST_MAX_LIMIT,
+  type PublicListArgs,
+  toPublicListQuery,
+} from '../public-query.js';
 import { contentRelationQuery, type RelationQuerySettings } from '../relation-query.js';
 
 export interface DeliveryReaderOptions {
@@ -115,8 +120,15 @@ export class DeliveryReader {
     return this.scope?.spaceId === spaceId ? this.scope : null;
   }
 
-  /** A page of published documents for public list arguments. */
-  async list(spaceId: string, args: PublicListArgs): Promise<Paginated<ContentRow>> {
+  /**
+   * A page of published documents for public list arguments; `count: false` leaves `total` at
+   * what the page shows, for a caller that does not read it.
+   */
+  async list(
+    spaceId: string,
+    args: PublicListArgs,
+    options: { count?: boolean } = {},
+  ): Promise<Paginated<ContentRow>> {
     await this.assertReady(spaceId);
     const locale = args.locale ?? (await this.defaultLocale(spaceId));
     const query = toPublicListQuery(this.manablox.contentTypes, args, {
@@ -145,6 +157,7 @@ export class DeliveryReader {
       query.pagination,
       query.sorts,
       this.published,
+      { count: options.count ?? true },
     );
     trackTouched(this.touched, page.items);
     trackListTypes(this.touched, query.typeIds);
@@ -204,15 +217,20 @@ export class DeliveryReader {
     return row ?? null;
   }
 
-  async children(parentId: string): Promise<ContentRow[]> {
+  /** The first `limit` children of a document, at most `PUBLIC_LIST_MAX_LIMIT`. */
+  async children(parentId: string, limit = PUBLIC_LIST_DEFAULT_LIMIT): Promise<ContentRow[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > PUBLIC_LIST_MAX_LIMIT) {
+      throw ManabloxError.badRequest('query.limit.invalid', { limit, max: PUBLIC_LIST_MAX_LIMIT });
+    }
     let pending = this.childrenOf.get(parentId);
     if (!pending) {
       pending = this.loadChildren(parentId);
       this.childrenOf.set(parentId, pending);
     }
+    // Every loaded child is tracked: a change among them can move one into the first `limit`.
     const rows = await pending;
     trackTouched(this.touched, rows);
-    return rows;
+    return rows.slice(0, limit);
   }
 
   /**

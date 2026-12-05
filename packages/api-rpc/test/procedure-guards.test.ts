@@ -21,6 +21,7 @@ describe('SEC-P0-6 procedure guards', () => {
       'invitations.accept',
       'invitations.preview',
       'spaces.locales',
+      'users.revertEmail',
       'users.setupNeeded',
       'users.verifyEmail',
     ]);

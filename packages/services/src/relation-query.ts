@@ -93,13 +93,18 @@ function sortBy(value: unknown): ContentSort['by'] {
     : 'position';
 }
 
-function pagination(settings: RelationQuerySettings): Pagination {
+/** How many rows a `filter` relation reads at most. */
+export function relationQueryLimit(settings: RelationQuerySettings): number {
   const limit = Number(settings.limit);
+  return Number.isFinite(limit)
+    ? Math.min(MAX_LIMIT, Math.max(1, Math.trunc(limit)))
+    : DEFAULT_LIMIT;
+}
+
+function pagination(settings: RelationQuerySettings): Pagination {
   const offset = Number(settings.offset);
   return {
-    limit: Number.isFinite(limit)
-      ? Math.min(MAX_LIMIT, Math.max(1, Math.trunc(limit)))
-      : DEFAULT_LIMIT,
+    limit: relationQueryLimit(settings),
     offset: Number.isFinite(offset) ? Math.max(0, Math.trunc(offset)) : 0,
   };
 }

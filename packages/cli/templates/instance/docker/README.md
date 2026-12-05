@@ -133,7 +133,7 @@ database, reports the schema version). The image declares a `HEALTHCHECK` on `/r
 {{/if}}
 {{/if}}
 - `SETUP_TOKEN` is what the first account signs up with, on the admin's `/install?token=...` link; `manablox create` writes one into `.env`. Without it the API makes one at its first start and logs the link once. Once an account exists, sign-up is closed and the token does nothing.
-- `AUTH_SECRET` signs sessions and media transform URLs and encrypts the stored credentials and AI provider keys. Rotating it signs everyone out, invalidates every image URL a CDN holds and leaves those stored secrets unreadable until they are entered again.
+- Each secret has one purpose, so a leaked one opens nothing else. `AUTH_SECRET` signs sessions and only `api` gets it; rotating it signs everyone out. `SECRETS_KEY` encrypts the stored credentials, SSO and AI provider keys, also only on `api`; rotating it leaves those stored secrets unreadable until they are entered again. `MEDIA_SIGNING_SECRET` signs image URLs for every process; rotating it invalidates every image URL a CDN holds.
 - `api` and `migrate` read all of `.env`; the processes that only read get only the variables `compose.yml` lists{{#if !sqlite}}, never the owner password{{/if}}.
 - The containers run as a non-root user; the application directory is not writable.
 - GraphQL introspection is off in production{{#if publicApi}} on both instances. `PUBLIC_GRAPHQL_INTROSPECTION=true` turns it on for the public instance only{{/if}}.

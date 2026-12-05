@@ -36,6 +36,7 @@ export const action = (
     action: type,
     config,
     credentialId: null,
+    signingCredentialId: null,
     ...extra,
   }) as WorkflowNode;
 

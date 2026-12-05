@@ -302,7 +302,7 @@ describe('tags', () => {
     expect(
       await failing(() => ctx.tags.merge(ctx.spaceId, source?.id as string, target?.id as string)),
     ).toEqual([]);
-    const tags = await ctx.tags.ofContent([row.localizationId]);
+    const tags = await ctx.tags.ofContent(ctx.spaceId, [row.localizationId]);
     expect(tags.get(row.localizationId)?.map((tag) => tag.slug)).toEqual(['old']);
     vi.restoreAllMocks();
 
@@ -310,7 +310,7 @@ describe('tags', () => {
       ctx.tags.merge(ctx.spaceId, source?.id as string, target?.id as string),
     );
     expect(count(done, 'cache:purge')).toBe(1);
-    const merged = await ctx.tags.ofContent([row.localizationId]);
+    const merged = await ctx.tags.ofContent(ctx.spaceId, [row.localizationId]);
     expect(merged.get(row.localizationId)?.map((tag) => tag.slug)).toEqual(['new']);
   });
 
@@ -511,7 +511,7 @@ describe('built-in listeners', () => {
         (await ctx.repos.content.findById(row.id)) === null,
         (await ctx.repos.spaces.findById(ctx.spaceId))?.settings.homeContentId ?? null,
         (await ctx.repos.menus.listItemTree(main.id)).length,
-        (await ctx.tags.ofContent([row.localizationId])).get(row.localizationId) ?? [],
+        (await ctx.tags.ofContent(ctx.spaceId, [row.localizationId])).get(row.localizationId) ?? [],
       );
     });
     try {

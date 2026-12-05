@@ -68,16 +68,34 @@ describe('manablox create: environment', () => {
     expect(file(local, '.env.example')).toMatch(/^# Copy to `\.env`/);
   });
 
-  it('suggests URL-safe secrets and says what AUTH_SECRET encrypts', async () => {
+  it('SEC-M9 writes a key per purpose, URL-safe, and says what SECRETS_KEY encrypts', async () => {
     for (const files of [await render(docker()), await render(options())]) {
       const env = file(files, '.env');
       expect(env).toContain('`openssl rand -hex 32`');
       expect(env).not.toContain('base64');
-      expect(env).toContain('encrypts the stored credentials');
+      expect(env).toContain('SECRETS_KEY encrypts the stored credentials');
+      expect(env).toContain('\nAUTH_SECRET=AUTH\n');
+      expect(env).toContain('\nSECRETS_KEY=SECRETSKEY\n');
+      expect(env).toContain('\nMEDIA_SIGNING_SECRET=MEDIAKEY\n');
+      expect(env).toContain('\nSITE_SECRET=SITESECRET\n');
+      expect(file(files, '.env.example')).toContain('\nSECRETS_KEY=\n');
     }
     expect(file(await render(docker()), 'README.md')).toContain(
-      'encrypts the stored credentials and AI provider keys',
+      '`SECRETS_KEY` encrypts the stored credentials, SSO and AI provider keys',
     );
+  });
+
+  it('SEC-M9 gives the session and secrets keys to the api alone', async () => {
+    const compose = file(await render(docker()), 'compose.yml');
+    const anchor = compose.slice(compose.indexOf('x-cms-env:'), compose.indexOf('\nservices:'));
+    expect(anchor).not.toMatch(/AUTH_SECRET|SECRETS_KEY/);
+    expect(service(compose, 'api')).toContain(`SECRETS_KEY: \${SECRETS_KEY:?set SECRETS_KEY}`);
+    expect(service(compose, 'api')).toContain(`AUTH_SECRET: \${AUTH_SECRET:?set AUTH_SECRET}`);
+    for (const name of ['public', 'site']) {
+      expect(service(compose, name)).not.toMatch(/AUTH_SECRET|SECRETS_KEY/);
+      expect(service(compose, name)).toContain(`MEDIA_SIGNING_SECRET: \${MEDIA_SIGNING_SECRET:?`);
+    }
+    expect(service(compose, 'site')).toContain(`SITE_SECRET: \${SITE_SECRET:?set SITE_SECRET}`);
   });
 
   it("reads AI_ALLOWED_HOSTS in the AI plugin's part, and leaves it out without the plugin", async () => {

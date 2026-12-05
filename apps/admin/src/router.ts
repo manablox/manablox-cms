@@ -56,6 +56,12 @@ const routes: RouteRecordRaw[] = [
     meta: { public: true },
   },
   {
+    path: '/revert-email',
+    name: 'revert-email',
+    component: () => import('~/pages/RevertEmail.vue'),
+    meta: { public: true },
+  },
+  {
     path: '/accept-invite',
     name: 'accept-invite',
     component: () => import('~/pages/AcceptInvite.vue'),

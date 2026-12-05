@@ -89,7 +89,12 @@ export function defineBlockInterfaces(builder: Builder, manablox: Manablox) {
   const blockListRef = builder.objectRef<BlockListShape>('BlockList').implement({
     fields: (t) => ({
       grid: t.field({ type: 'JSON', nullable: true, resolve: (list) => list.grid }),
-      blocks: t.field({ type: [blockInterface], resolve: (list) => list.blocks }),
+      // Sized by the field that holds the list.
+      blocks: t.field({
+        type: [blockInterface],
+        extensions: { listSize: 1 },
+        resolve: (list) => list.blocks,
+      }),
     }),
   });
 

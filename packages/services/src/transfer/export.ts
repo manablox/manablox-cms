@@ -23,11 +23,13 @@ export async function attachHistory(
 /** Tag names per document, so an import can rebuild the space's vocabulary. */
 export async function attachContentTags(
   repos: Repositories,
+  spaceId: string,
   contents: ExportedContent[],
 ): Promise<void> {
-  const byGroup = await repos.tags.listByLocalizations([
-    ...new Set(contents.map((content) => content.localizationId)),
-  ]);
+  const byGroup = await repos.tags.listByLocalizations(
+    [...new Set(contents.map((content) => content.localizationId))],
+    spaceId,
+  );
   for (const content of contents) {
     const tags = byGroup.get(content.localizationId);
     if (tags?.length) content.tags = tags.map((tag) => tag.name);

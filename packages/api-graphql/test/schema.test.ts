@@ -2,9 +2,9 @@ import { defineContentType } from '@manablox/core';
 import { Manablox } from '@manablox/core/node';
 import { ids } from '@manablox/core/testing';
 import { builtinFieldTypes } from '@manablox/fields';
-import { type GraphQLObjectType, type GraphQLSchema, printSchema } from 'graphql';
+import { type GraphQLObjectType, type GraphQLSchema, parse, printSchema, validate } from 'graphql';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { SchemaCache } from '../src/index.js';
+import { estimateCost, SchemaCache } from '../src/index.js';
 import { buildSchema } from '../src/schema.js';
 
 let manablox: Manablox;
@@ -225,5 +225,65 @@ describe('spaces with the same type name', () => {
       }),
     );
     expect(cache.get(ids.space)).not.toBe(first);
+  });
+});
+
+describe('SEC-M5 costs on the generated schema', () => {
+  // `blog_post` above has a `tags` field that clashes with `ContentNode.tags`; this one is valid.
+  let valid: GraphQLSchema;
+  beforeAll(async () => {
+    const instance = new Manablox({
+      database: { url: 'postgres://unused' },
+      auth: { secret: 'test' },
+      fieldTypes: builtinFieldTypes,
+      logLevel: 'silent',
+      contentTypes: [
+        {
+          name: 'blog_post',
+          fields: [{ name: 'related', type: 'content', settings: { multiple: true, types: [] } }],
+        },
+      ],
+    });
+    await instance.init();
+    valid = buildSchema(instance);
+  });
+
+  // The selections of `@manablox/public-sdk`'s GraphQL transport.
+  const base =
+    'id type: typeName title slug permalink locale publishedAt updatedAt tags { name slug }';
+  const cost = (query: string, variables: Record<string, unknown> = {}) => {
+    const document = parse(query);
+    expect(validate(valid, document)).toEqual([]);
+    return estimateCost(valid, document, { variables }).cost;
+  };
+
+  it("keeps the SDK's list of 25 within the public default of 1000", () => {
+    const list = `query List($limit: Int, $offset: Int) {
+      contentsPage(limit: $limit, offset: $offset) { total limit offset items { ${base} } }
+    }`;
+    expect(cost(list, { limit: 25 })).toBeLessThanOrEqual(1000);
+    // A hundred is priced as a hundred, as a literal limit always was.
+    expect(cost(list, { limit: 100 })).toBeGreaterThan(1000);
+  });
+
+  it("keeps the SDK's six-level menu within the default of 5000", () => {
+    const entry = (depth: number): string =>
+      `id label url target content { ${base} }${depth > 0 ? ` children { ${entry(depth - 1)} }` : ' children { id }'}`;
+    const menu = `query Menu($name: String!) { menu(name: $name) { id name machineName items { ${entry(5)} } } }`;
+    expect(cost(menu, { name: 'main' })).toBeLessThanOrEqual(5000);
+  });
+
+  it('multiplies relation lists and children, whatever they are called', () => {
+    const chain = `{ contentsPage(limit: 100) { items { ... on BlogPost {
+      related { ... on BlogPost { related { id } } } } } } }`;
+    // 1 + 100 * (1 + (1 + 25 * (1 + 25 * 1)))
+    expect(cost(chain)).toBe(65_201);
+    const nested =
+      '{ content(id: "x") { ... on BlogPost { children { ... on BlogPost { children { id } } } } } }';
+    // 1 + (1 + 25 * (1 + 25 * 1)), a root field at its own cost
+    expect(cost(nested)).toBe(652);
+    const limited =
+      '{ content(id: "x") { ... on BlogPost { children(limit: 2) { ... on BlogPost { children(limit: 3) { id } } } } } }';
+    expect(cost(limited)).toBe(10);
   });
 });

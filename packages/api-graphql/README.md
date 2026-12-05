@@ -24,7 +24,9 @@ directly when you build your own server setup or a plugin that needs it.
 - `buildSchema(manablox)`: builds the schema from the registered content types.
 - `SchemaCache`: keeps the built schema and rebuilds it when a content type changes.
 - `depthLimitPlugin(max)`: refuses queries nested deeper than `max`.
-- `complexityLimitPlugin(max)`: refuses queries that would load too much.
+- `complexityLimitPlugin(max)`: refuses queries that would load too much, or that select
+  more than 20 root fields.
+- `estimateCost(schema, document, options)`: what an operation costs, as that plugin counts it.
 - `persistedOperationsPlugin(options)`: only allows queries from a list you provide.
 - `disableIntrospectionPlugin()`: hides the schema from strangers.
 - `responseCachePlugin(options)`: caches answers and clears them when content changes.

@@ -1,4 +1,4 @@
-import type { Manablox } from '@manablox/core/node';
+import { type Manablox, signBody } from '@manablox/core/node';
 import type { Repositories } from '@manablox/db';
 import type { ContentService, CredentialService, MailMessage } from '@manablox/services';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -70,7 +70,6 @@ const http = (
       url: 'https://hooks.test/x',
       headers: [],
       body: { mode: 'none', template: '' },
-      secret: null,
       timeoutMs: 5000,
       allowErrorStatus: false,
       ...config,
@@ -223,16 +222,30 @@ describe('event workflows', () => {
   });
 
   it('calls an API with the signed event body and records the response', async () => {
+    // SEC-M20: the signing secret and the token header come from credentials.
+    const signing = await credentials.create(spaceId, {
+      name: 'Sync signing',
+      kind: 'signing',
+      data: { secret: 's3cret' },
+    });
+    const token = await credentials.create(spaceId, {
+      name: 'Sync token',
+      kind: 'headers',
+      data: { 'X-Token': 'abc' },
+    });
     const wf = await workflow(
       'Sync',
       onEvents(['content.deleted']),
       chain(
-        http('sync', {
-          url: 'https://hooks.test/{{ event }}',
-          headers: [{ name: 'x-token', value: 'abc' }],
-          body: { mode: 'event', template: '' },
-          secret: 's3cret',
-        }),
+        http(
+          'sync',
+          {
+            url: 'https://hooks.test/{{ event }}',
+            headers: [{ name: 'x-trace', value: '{{ event }}' }],
+            body: { mode: 'event', template: '' },
+          },
+          { credentialId: token.id, signingCredentialId: signing.id },
+        ),
       ),
     );
     const row = await page('Gone');
@@ -245,8 +258,9 @@ describe('event workflows', () => {
     expect(call.url).toBe('https://hooks.test/content.deleted');
     const headers = new Headers(call.init.headers);
     expect(headers.get('x-token')).toBe('abc');
+    expect(headers.get('x-trace')).toBe('content.deleted');
     expect(headers.get('content-type')).toBe('application/json');
-    expect(headers.get('x-manablox-signature')).toMatch(/^sha256=[0-9a-f]{64}$/);
+    expect(headers.get('x-manablox-signature')).toBe(signBody('s3cret', String(call.init.body)));
     const body = JSON.parse(String(call.init.body));
     expect(body.content).toMatchObject({ id: row.id, title: 'Gone' });
     expect(body.event).toBe('content.deleted');

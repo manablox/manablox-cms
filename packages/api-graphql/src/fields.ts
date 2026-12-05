@@ -8,10 +8,11 @@ import {
 } from '@manablox/core';
 import type { Manablox } from '@manablox/core/node';
 import type { AssetRow, ContentRow, UserRow } from '@manablox/db';
-import { blockGridOf, isFilterRelation } from '@manablox/services';
+import { blockGridOf, isFilterRelation, relationQueryLimit } from '@manablox/services';
 import type { BlockListShape, BlockShape, InterfaceRefOf, ObjectRefOf } from './builder.js';
 import { camelCase } from './builder.js';
 import type { GraphQLContext } from './context.js';
+import { type CostExtensions, DEFAULT_LIST_SIZE } from './limits.js';
 import { resolveReference, resolveRelationQuery } from './relations.js';
 import type { ItemType } from './types/items.js';
 
@@ -31,6 +32,17 @@ const localeOf = (parent: never) => (parent as { locale?: string }).locale;
 function withLocale<T extends object>(values: T[], parent: never): T[] {
   const locale = localeOf(parent);
   return locale === undefined ? values : values.map((value) => ({ ...value, locale }));
+}
+
+/** A setting that bounds a list, such as `max`, when it is a positive integer. */
+function bound(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+/** A list's `listSize` from a setting that bounds it; nothing when none does. */
+function sizedBy(value: unknown): { extensions?: CostExtensions } {
+  const listSize = bound(value);
+  return listSize === undefined ? {} : { extensions: { listSize } };
 }
 
 /** The refs field values resolve to. */
@@ -89,6 +101,13 @@ export function fieldMapper(manablox: Manablox, refs: FieldRefs): FieldMapper {
                   ? userRef
                   : contentInterface,
             nullable: !field.required,
+            ...(spec.list
+              ? sizedBy(
+                  isFilterRelation(field.settings)
+                    ? relationQueryLimit(field.settings)
+                    : field.settings.max,
+                )
+              : {}),
             resolve: (parent: never, _args: unknown, ctx: GraphQLContext) => {
               const target = spec.type.kind === 'ref' ? spec.type.target : 'content';
               // A `filter` relation stores nothing; its query runs on every read.
@@ -112,6 +131,8 @@ export function fieldMapper(manablox: Manablox, refs: FieldRefs): FieldMapper {
             ? t.field({
                 type: blockListRef,
                 nullable: false,
+                // `BlockList.blocks` takes its size from here.
+                extensions: { listSize: bound(field.settings.max) ?? DEFAULT_LIST_SIZE },
                 resolve: (parent: never) => {
                   const value = pick(parent)[field.name];
                   return {
@@ -135,6 +156,7 @@ export function fieldMapper(manablox: Manablox, refs: FieldRefs): FieldMapper {
           out[gqlName] = t.field({
             type: blockListRef,
             nullable: false,
+            extensions: { listSize: DEFAULT_LIST_SIZE },
             resolve: async (parent: never, _args: unknown, ctx: GraphQLContext) => {
               const id = pick(parent)[field.name];
               if (typeof id !== 'string') return { grid: null, blocks: [] };
@@ -152,6 +174,7 @@ export function fieldMapper(manablox: Manablox, refs: FieldRefs): FieldMapper {
           out[gqlName] = t.field({
             type: [item.ref],
             nullable: false,
+            ...sizedBy(field.settings.max),
             resolve: (parent: never) =>
               withLocale(fieldItems(fieldType, pick(parent)[field.name], field.settings), parent),
           });

@@ -3,6 +3,7 @@ import {
   type AuditActor,
   CLIENT_ID_HEADER,
   type Controls,
+  ManabloxError,
   rateLimitExceeded,
 } from '@manablox/core';
 import { runAsActor, runAsClient } from '@manablox/core/node';
@@ -51,7 +52,14 @@ export function principal(
       c.set('principal', null);
       return deferredRateLimit(runtime, c, null, next);
     }
-    const resolved = await resolveRequestPrincipal(runtime, c.req.raw.headers);
+    let resolved: Principal | null;
+    try {
+      resolved = await resolveRequestPrincipal(runtime, c.req.raw.headers);
+    } catch (error) {
+      const limited = await refusedKeyLimit(runtime, c, error);
+      if (limited) return limited;
+      throw error;
+    }
     const actor = auditActorFor(resolved, {
       headers: c.req.raw.headers,
       requestId: c.get('requestId'),
@@ -62,6 +70,29 @@ export function principal(
       runAsClient(c.req.header(CLIENT_ID_HEADER), () => runAsActor(actor, next)),
     );
   };
+}
+
+/**
+ * A refused API key counts against its address (`rateLimitRefusedKey`), since the global
+ * limiter counted it under a key of its own. Answers 429 past the limit, else nothing: the
+ * refusal itself goes on as 401.
+ */
+async function refusedKeyLimit(
+  runtime: PrincipalRuntime,
+  c: Context,
+  error: unknown,
+): Promise<Response | undefined> {
+  if (!ManabloxError.is(error) || error.key !== 'auth.apiKey.invalid') return undefined;
+  const limit = c.get('rateLimitRefusedKey');
+  if (!limit || !runtime.manablox) return undefined;
+  const decision = await runtime.manablox.controls.rate(null, [
+    { rule: limit.rule, key: `ip:${clientIp(c)}`, fallback: limit.fallback },
+  ]);
+  if (!decision || decision.allowed) return undefined;
+  return withRateLimitHeaders(
+    errorResponse(c, rateLimitExceeded(decision.rule, decision.retryAfter)),
+    decision,
+  );
 }
 
 /** The rule the global limiter deferred, counted per user, else per IP. */

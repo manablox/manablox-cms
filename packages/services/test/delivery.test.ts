@@ -256,6 +256,39 @@ describe('DeliveryReader', () => {
     }
   });
 
+  it('SEC-M5 hands out at most `limit` children and refuses a limit past 100', async () => {
+    const parent = await ctx.content.create({
+      spaceId: ctx.spaceId,
+      typeId: ctx.ids.article as string,
+      locale: 'en',
+      title: 'Many children',
+      slug: 'many-children',
+      fields: {},
+    });
+    for (const n of [1, 2, 3]) {
+      await ctx.content.create({
+        spaceId: ctx.spaceId,
+        typeId: ctx.ids.article as string,
+        locale: 'en',
+        parentId: parent.id,
+        title: `Child ${n}`,
+        slug: `child-${n}`,
+        fields: {},
+      });
+    }
+    const delivery = reader();
+    expect((await delivery.children(parent.id, 2)).map((row) => row.title)).toEqual([
+      'Child 1',
+      'Child 2',
+    ]);
+    expect(await delivery.children(parent.id)).toHaveLength(3);
+    for (const limit of [0, 101, 2.5]) {
+      await expect(delivery.children(parent.id, limit)).rejects.toMatchObject({
+        key: 'query.limit.invalid',
+      });
+    }
+  });
+
   it('keeps a ManabloxError from content:beforeList', async () => {
     const off = ctx.manablox.hooks.on('content:beforeList', () => {
       throw ManabloxError.forbidden();

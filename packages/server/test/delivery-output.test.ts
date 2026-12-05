@@ -21,6 +21,9 @@ const PAGE = {
 const build = async () => {
   const { runtime } = stubRuntime({
     server: { mode: 'public' as const },
+    // A public instance in production needs only the media key.
+    auth: {},
+    media: { signingSecret: 'media-signing-secret-0123456789abcdef' },
     publicApi: { spaceId: ids.space },
     cache: { enabled: false },
     contentTypes: [PAGE],

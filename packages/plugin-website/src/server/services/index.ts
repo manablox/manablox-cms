@@ -4,7 +4,7 @@ import type { ThemeDefinition } from '../theme-define.js';
 import { SiteDesignService } from './design.service.js';
 import { SiteDomainService } from './domain.service.js';
 import { SiteSettingsService } from './settings.service.js';
-import type { WebsiteConfig } from './site/options.js';
+import { type WebsiteConfig, websiteSiteSecret } from './site/options.js';
 import { assertThemesUnique } from './theme/code.js';
 import { SiteThemeService } from './theme.service.js';
 
@@ -30,7 +30,11 @@ export function websiteServices(config: WebsiteConfig) {
     assertThemesUnique(plugin.contributions<ThemeDefinition>('themes').map(({ entry }) => entry));
     return {
       config,
-      designs: new SiteDesignService(manablox, repos),
+      designs: new SiteDesignService(
+        manablox,
+        repos,
+        websiteSiteSecret(config, manablox.config.auth.secret),
+      ),
       domains: new SiteDomainService(manablox, repos, plugin.core.hostVerifier),
       themes: new SiteThemeService(manablox, repos, (spaceId) =>
         plugin.contributions<ThemeDefinition>('themes', spaceId),

@@ -199,6 +199,8 @@ export interface WorkflowActionNode extends WorkflowNodeBase {
   config: Record<string, unknown>;
   /** A credential from the space's vault, when the action asks for one. */
   credentialId: string | null;
+  /** A `signing` credential the action signs what it sends with, when it takes one. */
+  signingCredentialId: string | null;
 }
 
 export interface WorkflowConditionRule {

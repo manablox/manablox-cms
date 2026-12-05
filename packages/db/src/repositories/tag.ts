@@ -165,8 +165,14 @@ export class TagRepository extends Repository {
   // Assignments
   // ---------------------------------------------------------------------------
 
-  /** Tags per localization group, alphabetical; a group without tags is absent. */
-  async listByLocalizations(localizationIds: string[]): Promise<Map<string, TagRow[]>> {
+  /**
+   * Tags per localization group within `spaceId`, alphabetical; a group without tags is
+   * absent. Without a space (a reader across spaces), every space's.
+   */
+  async listByLocalizations(
+    localizationIds: string[],
+    spaceId?: string | null,
+  ): Promise<Map<string, TagRow[]>> {
     const { contentTags, tags } = this.t;
     const out = new Map<string, TagRow[]>();
     if (localizationIds.length === 0) return out;
@@ -174,7 +180,14 @@ export class TagRepository extends Repository {
       .select({ localizationId: contentTags.localizationId, tag: tags })
       .from(contentTags)
       .innerJoin(tags, eq(tags.id, contentTags.tagId))
-      .where(inArray(contentTags.localizationId, localizationIds))
+      .where(
+        spaceId
+          ? and(
+              inArray(contentTags.localizationId, localizationIds),
+              eq(contentTags.spaceId, spaceId),
+            )
+          : inArray(contentTags.localizationId, localizationIds),
+      )
       .orderBy(asc(tags.name));
     for (const row of rows) {
       const list = out.get(row.localizationId);
@@ -215,7 +228,11 @@ export class TagRepository extends Repository {
     const spaceId = scopeSpaceId(scope);
     const environmentId = this.environmentOfGroup(scope, localizationId);
     await this.db.transaction(async (tx) => {
-      await tx.delete(contentTags).where(eq(contentTags.localizationId, localizationId));
+      await tx
+        .delete(contentTags)
+        .where(
+          and(eq(contentTags.localizationId, localizationId), eq(contentTags.spaceId, spaceId)),
+        );
       if (tagIds.length === 0) return;
       await tx
         .insert(contentTags)
@@ -275,7 +292,7 @@ export class TagRepository extends Repository {
     if (typeof scope !== 'string' && scope.environmentId) return scope.environmentId;
     const { contents } = this.t;
     const spaceId = scopeSpaceId(typeof scope === 'string' ? scope : scope.spaceId);
-    return sql`coalesce((select ${contents.environmentId} from ${contents} where ${contents.localizationId} = ${localizationId} limit 1), ${this.environmentOf(spaceId)})`;
+    return sql`coalesce((select ${contents.environmentId} from ${contents} where ${contents.localizationId} = ${localizationId} and ${contents.spaceId} = ${spaceId} limit 1), ${this.environmentOf(spaceId)})`;
   }
 
   /** Adds asset assignments in bulk, keeping existing ones. */
@@ -286,14 +303,19 @@ export class TagRepository extends Repository {
     }
   }
 
-  /** Drops the tags of localization groups whose last translation is gone. */
-  async deleteByLocalizations(localizationIds: readonly string[]): Promise<boolean> {
+  /** Drops a space's tags of localization groups whose last translation is gone. */
+  async deleteByLocalizations(
+    spaceId: string,
+    localizationIds: readonly string[],
+  ): Promise<boolean> {
     const { contentTags } = this.t;
     let removed = false;
     for (const batch of batches([...localizationIds], 1, this.dialect.maxParameters)) {
-      if (await this.removeWhere(contentTags, inArray(contentTags.localizationId, batch))) {
-        removed = true;
-      }
+      const where = and(
+        inArray(contentTags.localizationId, batch),
+        eq(contentTags.spaceId, spaceId),
+      ) as SQL;
+      if (await this.removeWhere(contentTags, where)) removed = true;
     }
     return removed;
   }

@@ -12,6 +12,8 @@ const oidc = z.object({
   clientSecret: z.string().max(2000).optional(),
   discoveryEndpoint: z.string().trim().max(2000).optional(),
   scopes: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
+  /** `email_verified` when empty. */
+  verifiedClaim: z.string().trim().max(200).optional(),
 });
 
 const saml = z.object({
@@ -21,6 +23,8 @@ const saml = z.object({
   spEntityId: z.string().trim().max(2000).optional(),
   emailAttribute: z.string().trim().max(500).optional(),
   nameAttribute: z.string().trim().max(500).optional(),
+  /** Without it, the provider links no existing account by its address. */
+  verifiedAttribute: z.string().trim().max(500).optional(),
   signRequests: z.boolean().optional(),
   /** Unencrypted assertions are refused when on. */
   encryptAssertions: z.boolean().optional(),

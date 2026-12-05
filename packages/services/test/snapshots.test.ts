@@ -4,6 +4,7 @@ import { definePlugin, ManabloxError } from '@manablox/core';
 import type { ControlEventRow } from '@manablox/db';
 import { builtinFieldTypes } from '@manablox/fields';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CredentialService } from '../src/credentials/service.js';
 import {
   fileKey,
   manifestKey,
@@ -554,21 +555,37 @@ describe('restoring', () => {
 
   it('carries credential secrets over from the space it restores', async () => {
     const { space } = await freshSpace();
-    const credential = await ctx.repos.credentials.create({
-      spaceId: space.id,
+    const vault = new CredentialService(ctx.manablox, ctx.repos);
+    const credential = await vault.create(space.id, {
       name: 'Mailer',
       slug: 'mailer',
       kind: 'bearer',
-      data: 'sealed',
-      hint: 'abcd',
+      data: { token: 'tok-abcd' },
+    });
+    // A value no key opens stays behind; the readable one still comes over.
+    await ctx.repos.credentials.create({
+      spaceId: space.id,
+      name: 'Broken',
+      slug: 'broken',
+      kind: 'bearer',
+      data: 'v3.not.a.value',
+      hint: null,
     });
     const restore = await enable(space.id);
     try {
       const manifest = await snapshots.create(space.id);
       const result = await snapshots.restore(space.id, manifest.id, { mode: 'new' });
-      const [copy] = await ctx.repos.credentials.listBySpace(result.spaceId);
+      const copies = await ctx.repos.credentials.listBySpace(result.spaceId);
+      const copy = copies.find((row) => row.slug === 'mailer');
+      const source = await ctx.repos.credentials.findById(credential.id);
       expect(copy?.id).not.toBe(credential.id);
-      expect(copy).toMatchObject({ slug: 'mailer', data: 'sealed', hint: 'abcd' });
+      expect(copy).toMatchObject({ hint: 'abcd' });
+      // SEC-L4: bound to its row, so encrypted again for the copy.
+      expect(copy?.data).not.toBe(source?.data);
+      expect((await vault.resolve(result.spaceId, copy?.id as string)).data).toEqual({
+        token: 'tok-abcd',
+      });
+      expect(copies.find((row) => row.slug === 'broken')?.data).toBeNull();
       expect(restoredCredentials.at(-1)).toEqual({
         spaceId: result.spaceId,
         sourceSpaceId: space.id,

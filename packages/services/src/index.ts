@@ -32,6 +32,7 @@ export * from './relation-query.js';
 export * from './retention.js';
 export * from './role.service.js';
 export * from './schedule.service.js';
+export * from './secrets.js';
 export * from './snapshots/index.js';
 export * from './space.service.js';
 export type { SpacePluginDrafts } from './space-plugins.js';

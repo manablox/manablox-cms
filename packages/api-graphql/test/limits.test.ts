@@ -1,28 +1,76 @@
-import { buildSchema as buildSdl } from 'graphql';
+import {
+  GraphQLID,
+  GraphQLInt,
+  GraphQLList,
+  GraphQLNonNull,
+  GraphQLObjectType,
+  type GraphQLOutputType,
+  GraphQLSchema,
+  GraphQLString,
+  parse,
+} from 'graphql';
 import { createYoga, type Plugin } from 'graphql-yoga';
 import { describe, expect, it } from 'vitest';
 import {
   complexityLimitPlugin,
   depthLimitPlugin,
   disableIntrospectionPlugin,
+  estimateCost,
   persistedOperationsPlugin,
   tokenLimitPlugin,
 } from '../src/limits.js';
 
-const schema = buildSdl(`
-  type Node { id: ID! name: String children(limit: Int): [Node!]! parent: Node }
-  type Page { total: Int! items: [Node!]! }
-  type Query {
-    node: Node
-    contentsPage(limit: Int): Page!
-  }
-`);
+const list = (type: GraphQLOutputType) =>
+  new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(type)));
+
+/** Leaf fields only: a list of these cannot fan out. */
+const tagType = new GraphQLObjectType({
+  name: 'Tag',
+  fields: { name: { type: GraphQLString }, slug: { type: GraphQLString } },
+});
+
+const nodeType: GraphQLObjectType = new GraphQLObjectType({
+  name: 'Node',
+  fields: () => ({
+    id: { type: GraphQLID },
+    name: { type: GraphQLString },
+    children: { type: list(nodeType), args: { limit: { type: GraphQLInt } } },
+    parent: { type: nodeType },
+    /** A list without `limit` or size: the default list size. */
+    related: { type: list(nodeType) },
+    tags: { type: list(tagType) },
+    /** Sized by the schema: at most three. */
+    few: { type: list(nodeType), extensions: { listSize: 3 } },
+  }),
+});
+
+const pageType = new GraphQLObjectType({
+  name: 'Page',
+  fields: {
+    total: { type: new GraphQLNonNull(GraphQLInt) },
+    /** Sized by the `limit` of the field that returns the page. */
+    items: { type: list(nodeType), extensions: { listSize: 1 } },
+  },
+});
+
+const schema = new GraphQLSchema({
+  query: new GraphQLObjectType({
+    name: 'Query',
+    fields: {
+      node: { type: nodeType },
+      contentsPage: { type: new GraphQLNonNull(pageType), args: { limit: { type: GraphQLInt } } },
+    },
+  }),
+});
 
 const node = (): Record<string, unknown> => ({
   id: '1',
   name: 'n',
   children: [],
   parent: null,
+  related: [],
+  tags: [],
+  few: [],
 });
 
 const rootValue = {
@@ -30,7 +78,7 @@ const rootValue = {
   contentsPage: () => ({ total: 1, items: [node()] }),
 };
 
-/** Serves `rootValue` as the resolvers of the SDL schema. */
+/** Serves `rootValue` as the resolvers of the schema. */
 const withRoot: Plugin = {
   onExecute: ({ args }) => {
     args.rootValue = rootValue;
@@ -125,15 +173,6 @@ describe('complexityLimitPlugin', () => {
     expect(body.errors?.[0]?.message).toMatch(/maximum complexity of 50 \(estimated 91\)/);
   });
 
-  it('worst-cases a variable limit with the default list size', async () => {
-    // 1 + 10 * (1 + 1 + 10 * 1) = 121, whatever the variable holds.
-    const body = await run({
-      query: 'query($n: Int) { contentsPage(limit: $n) { items { children(limit: $n) { id } } } }',
-      variables: { n: 1 },
-    });
-    expect(code(body)).toBe('QUERY_TOO_COMPLEX');
-  });
-
   it('treats a known list field without a limit as the default list size', async () => {
     // 1 + 10 * (1 + 1 + 10 * 1) = 121
     const body = await run({ query: '{ contentsPage { items { children { id } } } }' });
@@ -146,16 +185,97 @@ describe('complexityLimitPlugin', () => {
     expect(ok.errors).toBeUndefined();
   });
 
-  it('counts fragments and rejects a cyclic one', async () => {
+  it('counts fragments and prices a cyclic one as unbounded', async () => {
     const spread = await run({
       query:
         '{ contentsPage(limit: 20) { items { ...F } } } fragment F on Node { id name parent { id } }',
     });
     expect(code(spread)).toBe('QUERY_TOO_COMPLEX');
-    const cyclic = await run({
-      query: '{ node { ...A } } fragment A on Node { ...B } fragment B on Node { ...A }',
+    // Validation refuses the cycle before execution; the estimate alone does not recurse.
+    const cyclic = parse(
+      '{ node { ...A } } fragment A on Node { ...B } fragment B on Node { ...A }',
+    );
+    expect(estimateCost(schema, cyclic).cost).toBe(Number.POSITIVE_INFINITY);
+    expect(
+      (await run({ query: '{ node { ...A } } fragment A on Node { ...A }' })).errors,
+    ).toHaveLength(1);
+  });
+});
+
+describe('SEC-M5 complexity from the schema', () => {
+  // `defaultListSize` 10: a list without a limit or size counts ten times.
+  const run = serve([complexityLimitPlugin(50, 10)]);
+
+  it('multiplies every list by its schema type, whatever its name', async () => {
+    // `node` 1 + (1 + 10 * (1 + 10 * 1)) = 112
+    const body = await run({ query: '{ node { related { related { id } } } }' });
+    expect(code(body)).toBe('QUERY_TOO_COMPLEX');
+    expect(body.errors?.[0]?.message).toMatch(/estimated 112\)/);
+  });
+
+  it('takes the size the schema gives a list', async () => {
+    // 1 + (1 + 3 * (1 + 3 * 2)) = 23
+    const sized = await run({ query: '{ node { few { few { id name } } } }' });
+    expect(sized.errors).toBeUndefined();
+    expect(estimateCost(schema, parse('{ node { few { few { id name } } } }')).cost).toBe(23);
+  });
+
+  it('does not multiply a list whose items have only leaf fields', async () => {
+    // 1 + (1 + 2) = 4, a root field costs ten
+    expect(estimateCost(schema, parse('{ node { tags { name slug } } }')).cost).toBe(10);
+  });
+
+  it('prices a variable limit by the value sent, or its default', async () => {
+    const query = 'query($n: Int) { contentsPage(limit: $n) { items { id } } }';
+    // 1 + 30 * (1 + 1) = 61
+    expect(code(await run({ query, variables: { n: 30 } }))).toBe('QUERY_TOO_COMPLEX');
+    expect((await run({ query, variables: { n: 5 } })).errors).toBeUndefined();
+    const defaulted = 'query($n: Int = 30) { contentsPage(limit: $n) { items { id } } }';
+    expect(code(await run({ query: defaulted }))).toBe('QUERY_TOO_COMPLEX');
+    // No value and no default: the default list size, 1 + 10 * 2 = 21.
+    expect((await run({ query })).errors).toBeUndefined();
+  });
+
+  it('charges each root field at least ten, so aliases cannot repeat one for free', async () => {
+    const roots = Array.from({ length: 6 }, (_, i) => `n${i}: node { id }`).join(' ');
+    const body = await run({ query: `{ ${roots} }` });
+    expect(body.errors?.[0]?.message).toMatch(/estimated 60\)/);
+  });
+
+  it('refuses more than twenty root fields, also through fragments', async () => {
+    const wide = serve([complexityLimitPlugin(5000)]);
+    const fields = (n: number) =>
+      Array.from({ length: n }, (_, i) => `n${i}: __typename`).join(' ');
+    expect((await wide({ query: `{ ${fields(20)} }` })).errors).toBeUndefined();
+    const body = await wide({ query: `{ ${fields(21)} }` });
+    expect(body.errors?.[0]?.extensions).toMatchObject({
+      code: 'TOO_MANY_ROOT_FIELDS',
+      key: 'graphql.query.tooManyRootFields',
+      maxRootFields: 20,
     });
-    expect(cyclic.errors?.map((error) => error.extensions?.code)).toContain('QUERY_TOO_COMPLEX');
+    const spread = await wide({
+      query: `{ ...Wide extra: __typename } fragment Wide on Query { ${fields(20)} }`,
+    });
+    expect(code(spread)).toBe('TOO_MANY_ROOT_FIELDS');
+  });
+  it('answers a refusal like a validation error, by what the client accepts', async () => {
+    const yoga = createYoga({ schema, plugins: [complexityLimitPlugin(5)], logging: false });
+    const statuses: Record<string, number> = {};
+    for (const accept of ['application/json', 'application/graphql-response+json']) {
+      const response = await yoga.fetch('http://graphql.test/graphql', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept },
+        body: JSON.stringify({ query: '{ node { related { id } } }' }),
+      });
+      statuses[accept] = response.status;
+      const body = (await response.json()) as Body;
+      expect(code(body)).toBe('QUERY_TOO_COMPLEX');
+      expect(body.errors?.[0]?.extensions?.http).toBeUndefined();
+    }
+    expect(statuses).toEqual({
+      'application/json': 200,
+      'application/graphql-response+json': 400,
+    });
   });
 });
 
@@ -190,12 +310,13 @@ describe('SEC-P0-2 fragment chains', () => {
 
   it('still prices a fragment spread in several places at each place', async () => {
     const limited = serve([complexityLimitPlugin(50, 10)]);
-    // F costs 4 (`parent { id }` is two); `node` 1 + 4, the page 1 + 20 * (1 + 4): 106.
+    // F costs 4 (`parent { id }` is two); `node` 1 + 4 but ten as a root field, the page
+    // 1 + 20 * (1 + 4): 111.
     const body = await limited({
       query:
         '{ node { ...F } contentsPage(limit: 20) { items { ...F } } } fragment F on Node { id name parent { id } }',
     });
-    expect(body.errors?.[0]?.message).toMatch(/estimated 106\)/);
+    expect(body.errors?.[0]?.message).toMatch(/estimated 111\)/);
   });
 
   it('refuses a document with more selections than it checks', async () => {

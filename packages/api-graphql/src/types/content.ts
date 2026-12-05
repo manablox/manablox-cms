@@ -1,6 +1,7 @@
 import { type ContentTypeDefinition, graphqlTypeName, type LinkValue } from '@manablox/core';
 import type { Manablox } from '@manablox/core/node';
 import type { ContentRow } from '@manablox/db';
+import { PUBLIC_LIST_DEFAULT_LIMIT } from '@manablox/services';
 import type { Builder, InterfaceRefOf, ObjectRefOf } from '../builder.js';
 import type { FieldMapper } from '../fields.js';
 import { loadLinkTarget } from '../relations.js';
@@ -82,9 +83,12 @@ export function defineContentTypes(
           nullable: true,
           resolve: (row, _args, ctx) => (row.parentId ? ctx.reader.byId(row.parentId) : null),
         }),
+        /** The first `limit` children, at most 100; `contentsPage(parentId:)` pages past them. */
         children: t.field({
           type: [contentInterface],
-          resolve: (row, _args, ctx) => ctx.reader.children(row.id),
+          args: { limit: t.arg.int({ defaultValue: PUBLIC_LIST_DEFAULT_LIMIT }) },
+          resolve: (row, args, ctx) =>
+            ctx.reader.children(row.id, args.limit ?? PUBLIC_LIST_DEFAULT_LIMIT),
         }),
       }),
     });

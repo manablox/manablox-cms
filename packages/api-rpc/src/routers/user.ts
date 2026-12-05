@@ -165,6 +165,8 @@ export const userRouter = {
           image: user.image,
           role: user.role,
           emailVerified: user.emailVerified,
+          // Whether an address change asks for the password, or for a fresh sign-in.
+          hasPassword: await context.users.hasPassword(user.id),
           twoFactor: await twoFactorState(context, user.twoFactorEnabled),
           spaces: context.principal.spaces,
           // Space id -> resolved grants, the same table the server enforces. A superadmin
@@ -253,20 +255,36 @@ export const userRouter = {
   }),
 
   /**
-   * The caller's name and email; not the instance role. With mail, a new email waits for the
-   * link sent to it (`emailChange`); without, it applies at once.
+   * The caller's name and email; not the instance role. A new email needs `currentPassword`,
+   * or for an account without one a sign-in of the last five minutes. With mail it waits for
+   * the link sent to it (`emailChange`); without, it applies at once.
    */
   updateProfile: sessionOnly
-    .input(z.object({ name: displayName.optional(), email: email.optional() }))
+    .input(
+      z.object({
+        name: displayName.optional(),
+        email: email.optional(),
+        currentPassword: z.string().min(1).max(200).optional(),
+      }),
+    )
     .handler(async ({ input, context }) => {
       const userId = context.principal.userId;
       const current = await context.users.get(userId);
-      if (input.name !== undefined) await context.users.update(userId, { name: input.name });
       const next = input.email?.trim().toLowerCase();
+      // Checked first, so a refused address change saves no name either.
       const emailChange =
         next !== undefined && next !== current.email
-          ? await context.emailVerification.requestChange(userId, next, context.headers)
+          ? await context.emailVerification.requestChange(
+              userId,
+              next,
+              {
+                currentPassword: input.currentPassword,
+                signedInAt: context.principal.signedInAt,
+              },
+              context.headers,
+            )
           : null;
+      if (input.name !== undefined) await context.users.update(userId, { name: input.name });
       const { memberships: _memberships, ...updated } = await context.users.get(userId);
       return { ...updated, emailChange };
     }),
@@ -276,6 +294,16 @@ export const userRouter = {
     .input(z.object({ token: z.string().min(16).max(200) }))
     .handler(async ({ input, context }) =>
       context.emailVerification.confirm(input.token, context.headers),
+    ),
+
+  /**
+   * Redeems the link mailed to the old address after a change: puts it back and signs the
+   * account out everywhere. Public: the token is the credential.
+   */
+  revertEmail: base
+    .input(z.object({ token: z.string().min(16).max(200) }))
+    .handler(async ({ input, context }) =>
+      context.emailVerification.revert(input.token, context.headers),
     ),
 
   /** Changes the caller's password. Other sessions stay signed in. */

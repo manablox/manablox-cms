@@ -8,6 +8,7 @@ import { pluginCommand } from './commands/plugin.js';
 import { managePlugins } from './commands/plugins.js';
 import { pushKeys } from './commands/push-keys.js';
 import { createFrontend, createInstance } from './commands/scaffold.js';
+import { secrets } from './commands/secrets.js';
 import { space } from './commands/space.js';
 import { start } from './commands/start.js';
 import { sync } from './commands/sync.js';
@@ -109,6 +110,8 @@ export async function main(argv: string[]): Promise<number> {
       return space(args, plugins.instance ?? []);
     case 'user':
       return user(args);
+    case 'secrets':
+      return secrets(args);
     case 'create':
       return createInstance(args, plugins.create ?? []);
     case 'frontend':

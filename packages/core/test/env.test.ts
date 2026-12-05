@@ -276,10 +276,8 @@ describe('config builders', () => {
         full,
       ).cachePath,
     ).toBe('/data/mcp');
-    expect(mediaConfigFromEnv({}, bare)).toEqual({
-      signingSecret: 'auth',
-      cachePath: './data/media-cache',
-    });
+    // SEC-M9: no fallback to AUTH_SECRET here; outside production the instance derives a key.
+    expect(mediaConfigFromEnv({}, bare)).toEqual({ cachePath: './data/media-cache' });
     expect(
       mediaConfigFromEnv(
         { cachePathVar: 'PUBLIC_MEDIA_CACHE_PATH', cachePath: './data/media-cache-public' },

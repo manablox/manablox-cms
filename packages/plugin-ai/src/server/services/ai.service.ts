@@ -122,7 +122,7 @@ export class AiService {
     }
 
     const before = await this.store.findProviderByKind(spaceId, input.kind, slug);
-    const key = this.providers.encodeKey(input.apiKey);
+    const key = this.providers.encodeKey({ spaceId, kind: input.kind, slug }, input.apiKey);
     const config = custom
       ? normaliseCustomConfig({ ...(before?.config ?? {}), ...(input.config ?? {}) })
       : undefined;

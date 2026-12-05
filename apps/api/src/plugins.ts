@@ -15,6 +15,8 @@ export const plugins: ManabloxPlugin[] = [
   websitePlugin({
     // The site process, which the admin frames for the design canvas.
     url: envOptional('SITE_URL'),
+    // Signs share links the site process checks; the same `SITE_SECRET` on both.
+    siteSecret: envOptional('SITE_SECRET'),
     // Accepts the site process's form submissions at /plugins/website/forms/submit.
     forms: { secret: envOptional('SITE_FORMS_SECRET') },
   }),

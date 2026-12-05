@@ -39,13 +39,25 @@ watch(
   },
   { immediate: true },
 );
+/** A new address needs the password; an account without one needs a recent sign-in. */
+const emailChanging = computed(
+  () =>
+    form.value.email.trim().toLowerCase() !== (session.me?.email ?? '').toLowerCase() &&
+    form.value.email.trim() !== '',
+);
+const hasPassword = computed(() => session.me?.hasPassword !== false);
+const currentPassword = ref('');
 
 async function saveProfile() {
   await profile.submit(async () => {
     const updated = await account.update({
       name: form.value.name.trim(),
       email: form.value.email.trim(),
+      ...(emailChanging.value && hasPassword.value
+        ? { currentPassword: currentPassword.value }
+        : {}),
     });
+    currentPassword.value = '';
     profile.load({ name: updated.name, email: updated.email });
     await session.refresh();
     toast.success(
@@ -119,7 +131,21 @@ const initials = computed(() => {
             :error="profile.fieldError(['email'])"
             hint="You sign in with it, and notifications by email go to it. A new address may first need confirming from a link we mail to it."
           />
-          <p v-for="message in profile.otherErrors([['email']])" :key="message" class="mb-error">{{ message }}</p>
+          <TextField
+            v-if="emailChanging && hasPassword"
+            v-model="currentPassword"
+            label="Current password"
+            type="password"
+            required
+            autocomplete="current-password"
+            :error="profile.fieldError(['currentPassword'])"
+            hint="To change the address you sign in with, confirm it is you."
+          />
+          <p v-else-if="emailChanging" class="mb-meta">
+            Your account signs in only with single sign-on. To change the address, sign out and in again
+            first; it works for five minutes after signing in.
+          </p>
+          <p v-for="message in profile.otherErrors([['email'], ['currentPassword']])" :key="message" class="mb-error">{{ message }}</p>
           <div class="flex justify-end">
             <SaveButton type="submit" :saving="profile.saving.value" :disabled="!profile.isDirty.value" />
           </div>

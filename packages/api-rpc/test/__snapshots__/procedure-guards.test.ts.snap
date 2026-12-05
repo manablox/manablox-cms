@@ -159,6 +159,7 @@ exports[`SEC-P0-6 procedure guards > guards every other procedure by a permissio
   "users.issueApiKey": "session",
   "users.list": "superadmin",
   "users.me": "authed",
+  "users.revertEmail": "public",
   "users.revokeApiKey": "session",
   "users.revokeSessions": "superadmin",
   "users.setPassword": "superadmin",

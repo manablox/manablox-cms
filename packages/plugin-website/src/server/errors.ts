@@ -32,6 +32,11 @@ export const websiteErrors: Record<PluginErrorKey, PluginErrorSpec> = {
     kind: 'conflict',
     message: 'That design has not been published yet.',
   },
+  'plugins.website.siteSecretMissing': {
+    kind: 'unavailable',
+    message:
+      'Set SITE_SECRET, at least 32 characters and the same on the management API and the website process.',
+  },
   'plugins.website.design.share.invalidExpiry': {
     message: 'A preview link lasts between a minute and 30 days.',
   },

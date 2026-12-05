@@ -301,6 +301,32 @@ describe('capped counts', () => {
   });
 });
 
+describe('SEC-M5 counts and children only as asked', () => {
+  it('skips the count when the caller does not want the total', async () => {
+    ctx.queries.length = 0;
+    const result = await ctx.repos.content.page(page(), { limit: 2, offset: 0 }, [], false, {
+      count: false,
+    });
+    expect(result.items).toHaveLength(2);
+    expect(result.total).toBe(2);
+    expect(ctx.queries).toHaveLength(1);
+  });
+
+  it('loads at most `perParent` children of each parent, in sibling order', async () => {
+    const one = await makeNode(ctx, { title: 'One', slug: 'one', type: 'folder' });
+    const two = await makeNode(ctx, { title: 'Two', slug: 'two', type: 'folder' });
+    for (const title of ['C', 'A', 'B']) {
+      await makeNode(ctx, { title, slug: `one-${title}`, parentId: one.id });
+      await makeNode(ctx, { title, slug: `two-${title}`, parentId: two.id });
+    }
+    const rows = await ctx.repos.content.listByParents([one.id, two.id], 2);
+    const byParent = (id: string) =>
+      rows.filter((row) => row.parentId === id).map((row) => row.title);
+    expect(byParent(one.id)).toEqual(['A', 'B']);
+    expect(byParent(two.id)).toEqual(['A', 'B']);
+  });
+});
+
 describe('keyset batches', () => {
   const walk = async (
     batch: number,

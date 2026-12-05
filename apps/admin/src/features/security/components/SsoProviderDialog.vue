@@ -47,6 +47,7 @@ const oidc = ref({
   clientSecret: '',
   discoveryEndpoint: current?.oidc?.discoveryEndpoint ?? '',
   scopes: [...(current?.oidc?.scopes ?? [])],
+  verifiedClaim: current?.oidc?.verifiedClaim ?? '',
 });
 const saml = ref({
   entryPoint: current?.saml?.entryPoint ?? '',
@@ -55,6 +56,7 @@ const saml = ref({
   spEntityId: current?.saml?.spEntityId ?? '',
   emailAttribute: current?.saml?.emailAttribute ?? '',
   nameAttribute: current?.saml?.nameAttribute ?? '',
+  verifiedAttribute: current?.saml?.verifiedAttribute ?? '',
   signRequests: current?.saml?.signRequests ?? false,
   encryptAssertions: current?.saml?.encryptAssertions ?? false,
   idpInitiated: current?.saml?.idpInitiated ?? false,
@@ -232,6 +234,13 @@ async function submit() {
       <FormField label="Scopes" hint="openid, email and profile when empty.">
         <StringList v-model="oidc.scopes" :read-only="false" label="Scope" placeholder="openid - press Enter" />
       </FormField>
+      <TextField
+        v-model="oidc.verifiedClaim"
+        label="Verified claim"
+        placeholder="email_verified"
+        hint="The claim that says the provider verified the address. Only a verified address joins an existing account."
+        :error="at('oidc.verifiedClaim')"
+      />
     </template>
 
     <template v-else>
@@ -250,6 +259,12 @@ async function submit() {
         <TextField v-model="saml.emailAttribute" label="Email attribute" hint="Optional; email, or the NameID." />
         <TextField v-model="saml.nameAttribute" label="Name attribute" hint="Optional; displayName by default." />
       </div>
+      <TextField
+        v-model="saml.verifiedAttribute"
+        label="Verified attribute"
+        hint="The attribute that says the provider verified the address. Without it, this provider does not join existing accounts by their address."
+        :error="at('saml.verifiedAttribute')"
+      />
       <div class="space-y-2">
         <Switch v-model="saml.signRequests">
           Sign authentication requests

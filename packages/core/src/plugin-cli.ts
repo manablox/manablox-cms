@@ -13,6 +13,7 @@ export const CLI_CORE_COMMANDS = [
   'push-keys',
   'space',
   'user',
+  'secrets',
   'create',
   'frontend',
   'plugin',

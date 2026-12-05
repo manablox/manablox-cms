@@ -48,6 +48,7 @@ const COMMAND_OPTIONS: Record<string, CommandOptions> = {
     lists: ['plugin-data'],
   },
   user: { values: ['config', 'email', 'name', 'role'], switches: [] },
+  secrets: { values: ['config'], switches: [] },
   create: {
     values: [
       'dir',

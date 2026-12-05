@@ -51,6 +51,11 @@ export interface ServerConfig {
   /** Requests per minute per IP, per scope. */
   rateLimit?: { window: number; max: number } | false;
   /**
+   * Largest request body on `/rpc`, `/api` and `/control`, in bytes; 5 MiB by default.
+   * GraphQL (`graphql.maxBodyBytes`), uploads and imports have limits of their own.
+   */
+  maxBodyBytes?: number;
+  /**
    * Proxies (addresses or CIDR ranges) whose client-IP header is believed. Unset or `[]`
    * believes none: the client is the connecting peer. Defaults to `TRUSTED_PROXIES`.
    */
@@ -172,6 +177,7 @@ export interface ResolvedServerConfig {
   admin: false | { dir: string | null };
   cors?: { origin: string[] | '*'; credentials?: boolean };
   rateLimit?: { window: number; max: number } | false;
+  maxBodyBytes: number;
   trustedProxies?: string[];
   clientIpHeader: ClientIpHeader;
   csp: Required<Omit<CspConfig, 'reportUri'>> & Pick<CspConfig, 'reportUri'>;

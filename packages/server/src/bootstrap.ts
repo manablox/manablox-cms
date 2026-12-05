@@ -2,8 +2,6 @@ import type { RpcRuntime } from '@manablox/api-rpc';
 import { attachBootstrapOwner } from '@manablox/auth';
 import { attachCache, attachRegistrySync, createCache, redisHub } from '@manablox/cache';
 import { type ManabloxConfig, ManabloxError, type ServerMode } from '@manablox/core';
-import { Manablox } from '@manablox/core/node';
-import { createDatabase, createRepositories, databaseRoleWarning } from '@manablox/db';
 import { FLUSH_USAGE_EVERY_MS, type JobSchedule, MAINTENANCE_SCHEDULE } from '@manablox/jobs';
 import {
   type ApiHostService,
@@ -12,14 +10,12 @@ import {
   createMailer,
   type EnvironmentLifecycleService,
   installControls,
-  loadInstance,
-  RealtimeService,
   type RedirectService,
   type SnapshotService,
 } from '@manablox/services';
 import { announceSetup } from './first-account.js';
-import { countQuery } from './middleware/query-count.js';
-import { bootPlugins, checkPluginResources, startPlugins } from './plugin-runtime.js';
+import { openInstance } from './instance.js';
+import { bootPlugins, startPlugins } from './plugin-runtime.js';
 import {
   accountServices,
   coreJobs,
@@ -29,6 +25,7 @@ import {
   managementServices,
   type RuntimeBase,
 } from './runtime-services.js';
+import { pendingSecrets } from './secret-rotation.js';
 import { clearScriptSpaceUrls } from './space-urls.js';
 import { movePrivateObjects } from './storage-layout.js';
 
@@ -129,6 +126,7 @@ export async function bootstrap(config: ManabloxConfig): Promise<Runtime> {
       credentials: managed?.credentials ?? null,
       mailer: managed?.mailer ?? null,
       pusher: managed?.pusher ?? null,
+      approvals: managed?.approvals ?? null,
     },
   });
   attachSubscribers(base, managed);
@@ -143,36 +141,6 @@ export async function bootstrap(config: ManabloxConfig): Promise<Runtime> {
   }
   await startManagement(base, managed, { eventDelivery, pluginSchedule });
   return { ...base, ...managed, mode: 'management' };
-}
-
-/** The instance, its database and repositories, and the content type registry loaded. */
-async function openInstance(config: ManabloxConfig) {
-  const manablox = new Manablox(config);
-  const handle = await createDatabase(manablox.config.database, { onQuery: countQuery });
-  if (manablox.config.server.mode === 'management') {
-    const warning = databaseRoleWarning(
-      manablox.config.database,
-      process.env.NODE_ENV === 'production',
-    );
-    if (warning) manablox.logger.warn(warning);
-  }
-  const realtime = new RealtimeService(manablox);
-
-  // The registry needs runtime content types before anything reads it.
-  const repos = createRepositories(handle, manablox.contentTypes, {
-    audit: {
-      // The action already happened, so log rather than throw.
-      onError: (error, input) =>
-        manablox.logger.error({ err: error, action: input.action }, 'audit entry not written'),
-      // Audit entries drive admin realtime updates.
-      onAppended: (row) => realtime.publishAudit(row),
-    },
-  });
-  await loadInstance(manablox, repos);
-  await manablox.init(await repos.contentTypes.listAll());
-  // A broken code resource of a plugin kind stops the start, like a broken content type.
-  checkPluginResources(manablox);
-  return { manablox, handle, repos, realtime };
 }
 
 /** Content lifecycle subscribers. */
@@ -198,6 +166,14 @@ async function startManagement(
   await movePrivateObjects(base);
   await clearScriptSpaceUrls(base);
   if (manablox.config.server.scopes.includes('auth')) await announceSetup(base);
+  // Readable only after the rotation; the API runs meanwhile, refusing just those values.
+  const pending = await pendingSecrets(base);
+  if (pending > 0) {
+    manablox.logger.error(
+      { pending },
+      'stored secrets wait for `manablox secrets rotate`: encrypted with AUTH_SECRET, or kept in workflow node settings (set ROTATE_FROM_AUTH_SECRET if AUTH_SECRET changed since)',
+    );
+  }
   managed.schedule.start();
   const { 'controls:deliverEvents': deliverEvery, ...maintenance } = MAINTENANCE_SCHEDULE;
   await jobs.schedule({
@@ -205,6 +181,25 @@ async function startManagement(
     ...(started.eventDelivery ? { 'controls:deliverEvents': deliverEvery } : {}),
     ...started.pluginSchedule,
   });
+  // Rebuilt when the fields with `readRoles` change; the schedule above is the backstop. One
+  // queued at a time: a kept finished job would swallow every later one with its id.
+  const searchText = () =>
+    jobs.enqueue(
+      'maintenance:searchText',
+      {},
+      { jobId: 'search-text', removeOnComplete: true, removeOnFail: true },
+    );
+  await searchText();
+  manablox.hooks.on(
+    'registry:afterReload',
+    async () => {
+      // An unreachable Redis must not fail the save that reloaded.
+      await searchText().catch((error: unknown) =>
+        manablox.logger.warn({ err: error }, 'search text refresh not queued'),
+      );
+    },
+    { source: 'search' },
+  );
   // Long-running plugin work lives where the scheduled work does.
   await startPlugins(manablox);
   // The default `manual` waits for `manablox sync`.

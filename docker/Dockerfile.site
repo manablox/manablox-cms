@@ -6,9 +6,9 @@
 #
 #   site  node apps/site/dist/main.js (the default command)
 #
-# It reads the instance's database (a read-only role is enough), storage, cache and
-# AUTH_SECRET, plus PORT, PUBLIC_URL, SITE_EDITOR_ORIGIN, SITE_FORMS_API_URL and
-# SITE_FORMS_SECRET; see apps/site/README.md. The instance's migrations run elsewhere (the
+# It reads the instance's database (a read-only role is enough), storage, cache,
+# MEDIA_SIGNING_SECRET and SITE_SECRET, plus PORT, PUBLIC_URL, SITE_EDITOR_ORIGIN,
+# SITE_FORMS_API_URL and SITE_FORMS_SECRET; see apps/site/README.md. The instance's migrations run elsewhere (the
 # management API's image).
 FROM node:24-bookworm-slim AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH

@@ -8,6 +8,23 @@ import type { ContentVersions } from './versions.js';
 
 /** Draft creation and editing; every edit bumps the version and takes a snapshot. */
 export class ContentWrites extends ContentBase {
+  /**
+   * Replaces stored search text and nothing else: no new version, no `updatedAt`. The
+   * published projection's `search` column follows, being generated from it.
+   */
+  async setSearchText(
+    published: boolean,
+    rows: ReadonlyArray<{ id: string; searchText: string }>,
+  ): Promise<void> {
+    if (rows.length === 0) return;
+    const table = this.table(published);
+    await this.db.transaction(async (tx) => {
+      for (const row of rows) {
+        await tx.update(table).set({ searchText: row.searchText }).where(eq(table.id, row.id));
+      }
+    });
+  }
+
   constructor(
     context: DatabaseContext,
     private readonly tree: ContentTree,

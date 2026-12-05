@@ -149,7 +149,9 @@ export async function loadTags(
   }
   const assetIds = [...resolved.asset.keys()];
   const [byGroup, byAsset] = await Promise.all([
-    localizationIds.size > 0 ? ctx.repos.tags.listByLocalizations([...localizationIds]) : new Map(),
+    localizationIds.size > 0
+      ? ctx.repos.tags.listByLocalizations([...localizationIds], ctx.spaceId)
+      : new Map(),
     assetIds.length > 0 ? ctx.repos.tags.listByAssets(assetIds, ctx.spaceId) : new Map(),
   ]);
   for (const [key, tags] of byGroup) resolved.contentTags.set(key, toPublicTags(tags));

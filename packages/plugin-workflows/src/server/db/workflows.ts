@@ -28,6 +28,7 @@ import {
   ne,
   or,
   type SQL,
+  type SQLWrapper,
   sql,
 } from 'drizzle-orm';
 import type { WorkflowAbortTrigger } from '../../sdk/abort.js';
@@ -491,6 +492,52 @@ export class WorkflowRepository extends Repository<WorkflowTables> {
     await this.db.update(workflows).set(patch).where(eq(workflows.id, id));
   }
 
+  /**
+   * The stored graphs that may hold an HTTP node, drafts and versions, with their space and
+   * workflow name: what the secrets rotation reads and rewrites.
+   */
+  async listHttpGraphs(): Promise<StoredGraph[]> {
+    const { workflows, workflowVersions } = this.t;
+    // A cheap filter; the rotation reads the nodes themselves.
+    const mentionsHttp = (column: SQLWrapper) => sql`cast(${column} as text) like '%http%'`;
+    const drafts = await this.db
+      .select({
+        id: workflows.id,
+        spaceId: workflows.spaceId,
+        name: workflows.name,
+        nodes: workflows.nodes,
+      })
+      .from(workflows)
+      .where(mentionsHttp(workflows.nodes));
+    const versions = await this.db
+      .select({
+        id: workflowVersions.id,
+        spaceId: workflows.spaceId,
+        name: workflows.name,
+        nodes: workflowVersions.nodes,
+      })
+      .from(workflowVersions)
+      .innerJoin(workflows, eq(workflows.id, workflowVersions.workflowId))
+      .where(mentionsHttp(workflowVersions.nodes));
+    return [
+      ...drafts.map((row) => ({ ...row, place: 'draft' as const })),
+      ...versions.map((row) => ({ ...row, place: 'version' as const })),
+    ];
+  }
+
+  /** Writes the nodes of a graph `listHttpGraphs` returned; nothing else changes. */
+  async setGraphNodes(graph: Pick<StoredGraph, 'id' | 'place'>, nodes: WorkflowNode[]) {
+    const { workflows, workflowVersions } = this.t;
+    if (graph.place === 'draft') {
+      await this.db.update(workflows).set({ nodes }).where(eq(workflows.id, graph.id));
+    } else {
+      await this.db
+        .update(workflowVersions)
+        .set({ nodes })
+        .where(eq(workflowVersions.id, graph.id));
+    }
+  }
+
   /** Deletes workflows by id, their versions and runs with them. */
   async removeRows(ids: readonly string[]): Promise<void> {
     const { workflows } = this.t;
@@ -505,3 +552,13 @@ export type WorkflowSummary = Pick<
   WorkflowRow,
   'id' | 'name' | 'slug' | 'enabled' | 'trigger' | 'abortTriggers'
 >;
+
+/** A workflow's draft or one of its versions, as the secrets rotation reads it. */
+export interface StoredGraph {
+  place: 'draft' | 'version';
+  /** The workflow's id for a draft, the version row's for a version. */
+  id: string;
+  spaceId: string;
+  name: string;
+  nodes: WorkflowNode[];
+}

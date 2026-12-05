@@ -9,6 +9,8 @@ const api = vi.hoisted(() => ({
   users: {
     me: vi.fn(),
     verifyEmail: vi.fn(),
+    revertEmail: vi.fn(),
+    updateProfile: vi.fn(),
     setupNeeded: vi.fn(async () => ({ setupNeeded: false })),
   },
   invitations: { create: vi.fn(), preview: vi.fn(), accept: vi.fn(), list: vi.fn(async () => []) },
@@ -37,6 +39,8 @@ import SecuritySettings from '~/features/security/components/SecuritySettings.vu
 import TwoFactorEnrol from '~/features/users/components/TwoFactorEnrol.vue';
 import AcceptInvite from '~/pages/AcceptInvite.vue';
 import Login from '~/pages/Login.vue';
+import Profile from '~/pages/Profile.vue';
+import RevertEmail from '~/pages/RevertEmail.vue';
 import TwoFactorChallenge from '~/pages/TwoFactorChallenge.vue';
 import VerifyEmail from '~/pages/VerifyEmail.vue';
 import { meWithControls } from '../controls-fixture';
@@ -253,6 +257,65 @@ describe('confirming an email address', () => {
   it('explains a used link', async () => {
     api.users.verifyEmail.mockRejectedValue(new Error('auth.email.tokenInvalid'));
     const wrapper = await render(VerifyEmail, '/page?token=abcdefghijklmnop');
+    expect(wrapper.text()).toContain('This link is invalid or has expired.');
+  });
+});
+
+describe('SEC-M8 changing the email address', () => {
+  const emailForm = (wrapper: Awaited<ReturnType<typeof render>>) => wrapper.findAll('form')[0];
+
+  it('asks for the current password once the address differs, and sends it', async () => {
+    useSessionStore().me = { ...me(), hasPassword: true } as never;
+    api.users.updateProfile.mockResolvedValue({
+      name: 'A',
+      email: 'a@example.com',
+      emailChange: { status: 'sent', email: 'new@example.test' },
+    });
+    api.users.me.mockResolvedValue({ ...me(), hasPassword: true });
+    const wrapper = await render(Profile, '/page');
+    const form = emailForm(wrapper);
+    expect(form?.find('input[type="password"]').exists()).toBe(false);
+
+    await form?.find('input[type="email"]').setValue('new@example.test');
+    const password = form?.find('input[type="password"]');
+    expect(password?.exists()).toBe(true);
+    await password?.setValue('the-password');
+    await form?.trigger('submit');
+    await flushPromises();
+    expect(api.users.updateProfile).toHaveBeenCalledWith({
+      name: 'A',
+      email: 'new@example.test',
+      currentPassword: 'the-password',
+    });
+  });
+
+  it('tells an account without a password to sign in again first', async () => {
+    useSessionStore().me = { ...me(), hasPassword: false } as never;
+    const wrapper = await render(Profile, '/page');
+    const form = emailForm(wrapper);
+    await form?.find('input[type="email"]').setValue('new@example.test');
+    expect(form?.find('input[type="password"]').exists()).toBe(false);
+    expect(form?.text()).toContain('sign out and in again first');
+  });
+
+  it('undoes a change from the old address at once', async () => {
+    api.users.revertEmail.mockResolvedValue({ email: 'old@example.test', restored: true });
+    const wrapper = await render(RevertEmail, '/page?token=abcdefghijklmnop');
+    expect(api.users.revertEmail).toHaveBeenCalledWith({ token: 'abcdefghijklmnop' });
+    expect(wrapper.text()).toContain('old@example.test');
+    expect(wrapper.text()).toContain('every device was signed out');
+    expect(wrapper.text()).toContain('Choose a new password');
+  });
+
+  it('says so when the old address is taken by now', async () => {
+    api.users.revertEmail.mockResolvedValue({ email: 'thief@example.test', restored: false });
+    const wrapper = await render(RevertEmail, '/page?token=abcdefghijklmnop');
+    expect(wrapper.text()).toContain('could not come back');
+  });
+
+  it('explains a used undo link', async () => {
+    api.users.revertEmail.mockRejectedValue(new Error('auth.email.tokenInvalid'));
+    const wrapper = await render(RevertEmail, '/page?token=abcdefghijklmnop');
     expect(wrapper.text()).toContain('This link is invalid or has expired.');
   });
 });

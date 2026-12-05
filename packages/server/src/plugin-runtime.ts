@@ -15,7 +15,7 @@ import {
   MAINTENANCE_SCHEDULE,
   type PluginJobName,
 } from '@manablox/jobs';
-import type { CredentialService, Mailer, Pusher } from '@manablox/services';
+import type { ApprovalService, CredentialService, Mailer, Pusher } from '@manablox/services';
 import type { Runtime } from './bootstrap.js';
 
 /** Core services only a management instance builds; `null` in the other modes. */
@@ -26,6 +26,8 @@ interface PluginManagementServices {
   mailer: Mailer | null;
   /** Sends web push; also `null` without VAPID keys. */
   pusher: Pusher | null;
+  /** Review requests for `requiresApproval` types. */
+  approvals: ApprovalService | null;
 }
 
 /** Core services a plugin's `services` may use. */

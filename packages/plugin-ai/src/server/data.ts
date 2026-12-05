@@ -3,6 +3,7 @@ import { defineDataProvider, rowsSection } from '@manablox/services';
 import type { AiCustomConfig, AiModelMap, AiProviderKind } from '../sdk.js';
 import { type AiProviderRow, aiRepos } from './db/index.js';
 import { aiKeys } from './keys.js';
+import { aiKeyContext, isLegacySecret, resealSecret } from './secrets.js';
 
 /** An AI provider in a space export, without its API key; it arrives disabled. */
 export interface ExportedAiProvider {
@@ -65,9 +66,10 @@ export const aiProvidersData = defineDataProvider<{ id: string }, ExportedAiProv
   },
   snapshot: {
     // Exports leave keys out; the source's rows still hold them.
-    async afterCredentialsRestored({ repos, spaceId, sourceSpaceId, entries }) {
+    async afterCredentialsRestored({ manablox, repos, spaceId, sourceSpaceId, entries }) {
       const store = aiRepos(repos);
       const exported = new Set(entries.map(refOf));
+      const key = manablox.config.secrets.key ?? '';
       for (const provider of await store.listProvidersBySpace(sourceSpaceId)) {
         if (!exported.has(refOf(provider))) continue;
         await store.upsertProvider({
@@ -75,10 +77,35 @@ export const aiProvidersData = defineDataProvider<{ id: string }, ExportedAiProv
           kind: provider.kind,
           slug: provider.slug,
           enabled: provider.enabled,
-          apiKey: provider.apiKey,
+          // Bound to its space, so encrypted again for the copy.
+          apiKey:
+            provider.apiKey &&
+            resealSecret(
+              provider.apiKey,
+              key,
+              aiKeyContext(provider),
+              aiKeyContext({ ...provider, spaceId }),
+            ),
           apiKeyHint: provider.apiKeyHint,
         });
       }
+    },
+  },
+  // Provider keys from before `manablox secrets rotate`.
+  sealed: {
+    async pending({ repos }) {
+      const rows = await aiRepos(repos).listProvidersWithKey();
+      return rows.filter((row) => row.apiKey && isLegacySecret(row.apiKey)).length;
+    },
+    async rotate({ repos }, reseal) {
+      const store = aiRepos(repos);
+      let rotated = 0;
+      for (const row of await store.listProvidersWithKey()) {
+        if (!row.apiKey || !isLegacySecret(row.apiKey)) continue;
+        await store.setProviderKey(row.id, reseal(row.apiKey, aiKeyContext(row)));
+        rotated++;
+      }
+      return rotated;
     },
   },
   retention: [

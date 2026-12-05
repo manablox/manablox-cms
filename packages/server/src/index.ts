@@ -22,6 +22,7 @@ export { type MediaScope, mediaRoutes } from './routes/media.js';
 export { canHear, realtimeRoutes } from './routes/realtime.js';
 export { transferRoutes } from './routes/transfer.js';
 export { uploadRoutes } from './routes/upload.js';
+export { rotateStoredSecrets } from './secret-rotation.js';
 export * from './serve.js';
 export { PLUGIN_MODE_HEADERS } from './surfaces/middleware.js';
 export * from './surfaces/mode.js';

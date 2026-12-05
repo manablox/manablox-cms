@@ -1,4 +1,5 @@
 import {
+  authConfigFromEnv,
   cacheConfigFromEnv,
   databaseConfigFromEnv,
   defineConfig,
@@ -10,7 +11,6 @@ import {
   loggingConfigFromEnv,
   mediaConfigFromEnv,
   PUBLIC_SCOPES,
-  requireEnv,
   storageConfigFromEnv,
 } from '@manablox/core';
 import { contentTypes } from './content-model.ts';
@@ -62,10 +62,10 @@ export default defineConfig({
   // The query limits are in `publicApi`.
   graphql: { path: '/graphql' },
 
-  // Required by the config shape and used to sign media URLs. No auth surface is mounted,
-  // so nothing here can start a session. Must match the management instance, or the
-  // transform URLs it signs will not verify here.
-  auth: { secret: requireEnv('AUTH_SECRET') },
+  // No auth surface is mounted and no secret is stored. MEDIA_SIGNING_SECRET must match the
+  // management instance, or the image URLs it signs will not verify here; outside production
+  // both derive it from AUTH_SECRET.
+  auth: authConfigFromEnv(),
 
   storage: storageConfigFromEnv(),
 

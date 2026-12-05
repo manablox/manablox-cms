@@ -108,9 +108,9 @@ const formWith = (...files: Array<[Buffer, string, string?]>) => {
  * A multipart body of one generated file of `size` bytes, produced as it is read; `pulled`
  * counts the bytes handed out.
  */
-function streamedForm(size: number) {
+function streamedForm(size: number, field = 'file') {
   const head = Buffer.from(
-    `--${BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="big.bin"\r\n` +
+    `--${BOUNDARY}\r\nContent-Disposition: form-data; name="${field}"; filename="big.bin"\r\n` +
       'Content-Type: application/octet-stream\r\n\r\n',
   );
   const tail = Buffer.from(`\r\n--${BOUNDARY}--\r\n`);
@@ -278,6 +278,17 @@ describe('the upload route', () => {
       });
     });
     expect(state.sent).toBe(0);
+  });
+
+  it('SEC-M2 counts the whole body without a Content-Length, not only the file part', async () => {
+    // A file under another name is skipped by the parser, so only a total count stops it.
+    const { request, state } = streamedForm(100 * MB, 'other');
+    await withControls('instance', { 'uploads.maxFileSize': 2 * MB }, async () => {
+      const response = await request();
+      expect(response.status).toBe(413);
+      expect((await json(response)).error.key).toBe('asset.tooLarge');
+    });
+    expect(state.pulled).toBeLessThan(8 * MB);
   });
 
   it('aborts a streamed file once past the limit, without reading the rest', async () => {

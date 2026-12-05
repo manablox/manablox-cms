@@ -8,6 +8,7 @@ import {
 import { z } from 'zod';
 import { workflowBodyShape, workflowFileSchema } from '../schema.js';
 import { WORKFLOW_ACTIVE_RUN_STATUSES } from '../sdk.js';
+import { assertMayPublish } from './publish-guard.js';
 import type { WorkflowsServices } from './services/index.js';
 
 const { pagination, spaceItem, spaceScoped, uuid } = schemas;
@@ -55,6 +56,7 @@ export const workflowRpc = ({ scoped }: PluginRpcKit<WorkflowsServices>) => ({
     .input(workflowSchema)
     .handler(async ({ input, context }) => {
       const { publish, note, ...data } = payloadOf(input);
+      assertMayPublish(context, input.spaceId, data.nodes);
       return service(context).create(context.env, data, { publish, note });
     }),
 
@@ -63,15 +65,19 @@ export const workflowRpc = ({ scoped }: PluginRpcKit<WorkflowsServices>) => ({
     .input(workflowSchema.extend({ id: uuid }))
     .handler(async ({ input, context }) => {
       const { id, publish, note, ...data } = payloadOf(input);
+      assertMayPublish(context, input.spaceId, data.nodes);
       return service(context).update(context.env, id, data, { publish, note });
     }),
 
   /** Publishes the draft as the next version, which triggers run from then on. */
   publish: scoped('workflows:write')
     .input(spaceItem.extend({ note: versionNote }))
-    .handler(async ({ input, context }) =>
-      service(context).publish(context.env, input.id, input.note ?? null),
-    ),
+    .handler(async ({ input, context }) => {
+      // Makes the draft live, whoever saved it.
+      const draft = await service(context).get(context.env, input.id);
+      assertMayPublish(context, input.spaceId, draft.nodes);
+      return service(context).publish(context.env, input.id, input.note ?? null);
+    }),
 
   /** A page of published versions, newest first, without their graphs. */
   versions: scoped('workflows:read')
@@ -94,14 +100,20 @@ export const workflowRpc = ({ scoped }: PluginRpcKit<WorkflowsServices>) => ({
   /** Copies a version into the draft. */
   restoreVersion: scoped('workflows:write')
     .input(spaceItem.extend({ version: z.number().int().min(1) }))
-    .handler(async ({ input, context }) =>
-      service(context).restoreVersion(context.env, input.id, input.version),
-    ),
+    .handler(async ({ input, context }) => {
+      const version = await service(context).version(context.env, input.id, input.version);
+      assertMayPublish(context, input.spaceId, version.nodes);
+      return service(context).restoreVersion(context.env, input.id, input.version);
+    }),
 
   /** Copies a workflow, disabled. */
   duplicate: scoped('workflows:write')
     .input(spaceItem)
-    .handler(async ({ input, context }) => service(context).duplicate(context.env, input.id)),
+    .handler(async ({ input, context }) => {
+      const source = await service(context).get(context.env, input.id);
+      assertMayPublish(context, input.spaceId, source.nodes);
+      return service(context).duplicate(context.env, input.id);
+    }),
 
   setEnabled: scoped('workflows:write')
     .input(spaceItem.extend({ enabled: z.boolean() }))
@@ -211,7 +223,13 @@ export const workflowRpc = ({ scoped }: PluginRpcKit<WorkflowsServices>) => ({
   /** Creates a disabled workflow from an exported file. */
   import: scoped('workflows:write')
     .input(spaceScoped.extend({ file: workflowFileSchema }))
-    .handler(async ({ input, context }) => service(context).import(context.env, input.file)),
+    .handler(async ({ input, context }) => {
+      // The file's workflow and the ones it calls.
+      for (const graph of [input.file.workflow, ...input.file.workflows]) {
+        assertMayPublish(context, input.spaceId, Array.isArray(graph.nodes) ? graph.nodes : []);
+      }
+      return service(context).import(context.env, input.file);
+    }),
 
   /**
    * A validated, unsaved, disabled workflow for `create`, designed by the AI plugin against

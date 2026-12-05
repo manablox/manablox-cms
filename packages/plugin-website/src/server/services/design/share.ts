@@ -19,12 +19,14 @@ export const SHARE_LINK_MAX_SECONDS = 30 * 24 * 60 * 60;
  */
 export async function createShareLink(
   ctx: DesignContext,
+  secret: string | null,
   scope: string | ResolvedScope,
   input: { contentId?: string | null | undefined; expiresInSeconds?: number | undefined },
 ): Promise<{ token: string; expiresAt: Date }> {
   const spaceId = scopeSpaceId(scope);
   const staging = stagingIdOf(scope);
   await ctx.manablox.controls.assertFeature(spaceId, websiteKeys.features.shareLinks);
+  if (!secret) throw ManabloxError.unavailable('plugins.website.siteSecretMissing');
   const seconds = input.expiresInSeconds ?? SHARE_LINK_DEFAULT_SECONDS;
   if (!Number.isInteger(seconds) || seconds < 60 || seconds > SHARE_LINK_MAX_SECONDS) {
     throw ManabloxError.badRequest('plugins.website.design.share.invalidExpiry', {
@@ -43,7 +45,7 @@ export async function createShareLink(
     label = row.title;
   }
   const expiresAt = new Date(Date.now() + seconds * 1000);
-  const token = signSiteShare(ctx.manablox.config.auth.secret, {
+  const token = signSiteShare(secret, {
     spaceId,
     ...(staging ? { environmentId: staging } : {}),
     contentId: input.contentId ?? undefined,

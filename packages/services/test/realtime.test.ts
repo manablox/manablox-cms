@@ -23,6 +23,7 @@ const row = {
   actorKind: 'user',
   actorId: 'u1',
   actorLabel: 'alice@example.com',
+  meta: { typeId: 'page', locale: 'en' },
 };
 
 describe('RealtimeService', () => {
@@ -57,11 +58,24 @@ describe('RealtimeService', () => {
       targetKind: 'content',
       targetId: 'c1',
       targetLabel: 'Home',
+      typeId: 'page',
       actor: { kind: 'user', id: 'u1', label: 'alice@example.com' },
       clientId: 'tab-1',
     });
     // No tab outside a request.
     expect(events[1]?.clientId).toBeNull();
+  });
+
+  it("SEC-M16 names a document's type, which decides who hears it", () => {
+    const service = new RealtimeService(manablox);
+    const events: RealtimeEvent[] = [];
+    service.subscribe((event) => events.push(event));
+
+    service.publishAudit(row);
+    service.publishAudit({ ...row, targetKind: 'menu' });
+    service.publishAudit({ ...row, meta: null });
+
+    expect(events.map((event) => event.typeId)).toEqual(['page', null, null]);
   });
 
   it('carries on past a listener that throws', () => {

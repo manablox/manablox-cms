@@ -35,3 +35,6 @@ SITE_CACHE_TTL=300
 # secret. Forms answer "not available" while it is empty. At least 16 characters; generate
 # one with `openssl rand -hex 32`.
 SITE_FORMS_SECRET=__SITE_FORMS_SECRET__
+# The management API signs share links with it, the site process checks them and signs its
+# password cookies and form tokens. The same on both; at least 32 characters.
+SITE_SECRET=__SITE_SECRET__

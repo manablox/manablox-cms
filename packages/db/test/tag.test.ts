@@ -318,8 +318,8 @@ describe('tag assignments', () => {
     await ctx.repos.tags.seedForLocalizations([
       { tagId: row.id, localizationId, spaceId: ctx.spaceId },
     ]);
-    expect(await ctx.repos.tags.deleteByLocalizations([localizationId])).toBe(true);
-    expect(await ctx.repos.tags.deleteByLocalizations([localizationId])).toBe(false);
-    expect(await ctx.repos.tags.deleteByLocalizations([])).toBe(false);
+    expect(await ctx.repos.tags.deleteByLocalizations(ctx.spaceId, [localizationId])).toBe(true);
+    expect(await ctx.repos.tags.deleteByLocalizations(ctx.spaceId, [localizationId])).toBe(false);
+    expect(await ctx.repos.tags.deleteByLocalizations(ctx.spaceId, [])).toBe(false);
   });
 });

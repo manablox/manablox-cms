@@ -48,6 +48,7 @@ export function workflowServices(options: WorkflowsOptions) {
       pusher: core.pusher,
       credentials: core.credentials ?? undefined,
       content,
+      approvals: core.approvals,
       adminUrl: manablox.config.server.adminUrl,
       registry,
       limits: options,

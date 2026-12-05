@@ -109,6 +109,8 @@ export interface WorkflowActionMeta {
   /** A fresh config, from the definition's `defaults()`. */
   defaults: Record<string, unknown>;
   credential: { kinds: CredentialKind[]; required: boolean } | null;
+  /** Takes a `signing` credential besides `credential`, to sign what it sends. */
+  signing?: boolean | undefined;
   /** False when this instance cannot run it (no mailer, no AI provider). */
   available: boolean;
   /** Why not, when it is not. */

@@ -164,6 +164,11 @@ export class UserService {
     await this.audit.record('user.setPassword', user, []);
   }
 
+  /** Whether the account has a password; one that only signs in with SSO has none. */
+  async hasPassword(userId: string): Promise<boolean> {
+    return (await this.repos.users.findPasswordHash(userId)) !== null;
+  }
+
   /** Self-service change; requires the current password and keeps other sessions. */
   async changePassword(userId: string, currentPassword: string, password: string): Promise<void> {
     const user = await this.require(userId);

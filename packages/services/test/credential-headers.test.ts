@@ -54,6 +54,12 @@ describe('credentialHeaders', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
+  it('SEC-M20 sends each header of a headers credential', async () => {
+    expect(
+      await credentialHeaders(secret('headers', { 'X-Api-Key': 'k', Cookie: 'sid=1' }), noFetch),
+    ).toEqual({ 'x-api-key': 'k', cookie: 'sid=1' });
+  });
+
   it('gives no headers for kinds that are not headers', async () => {
     expect(await credentialHeaders(secret('signing', { secret: 's' }), noFetch)).toEqual({});
   });

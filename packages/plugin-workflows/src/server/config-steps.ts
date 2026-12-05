@@ -208,7 +208,10 @@ function nodeStep(
   switch (node.kind) {
     case 'action': {
       const credential = node.credentialId ? options.credentialSlug(node.credentialId) : null;
-      if (node.credentialId && !credential) {
+      const signing = node.signingCredentialId
+        ? options.credentialSlug(node.signingCredentialId)
+        : null;
+      if ((node.credentialId && !credential) || (node.signingCredentialId && !signing)) {
         unexpressed.push(`step ${base.key} uses a credential this space no longer has`);
       }
       return {
@@ -216,6 +219,7 @@ function nodeStep(
         action: node.action,
         ...(Object.keys(node.config).length ? { config: options.deref(node.config) } : {}),
         ...(credential ? { credential } : {}),
+        ...(signing ? { signingCredential: signing } : {}),
         ...branches,
         ...(node.continueOnError ? { continueOnError: true } : {}),
       };

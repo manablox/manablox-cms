@@ -1,5 +1,12 @@
-import { can, isSuperadmin, type Principal } from '@manablox/auth';
-import { ManabloxError, type NotificationEvent, type RealtimeEvent } from '@manablox/core';
+import { allowedTypeIds, can, isSuperadmin, type Principal } from '@manablox/auth';
+import {
+  allPermissions,
+  type CoreAuditTargetKind,
+  ManabloxError,
+  type NotificationEvent,
+  type Permission,
+  type RealtimeEvent,
+} from '@manablox/core';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import type { Runtime } from '../bootstrap.js';
@@ -13,14 +20,70 @@ export interface RealtimeRouteOptions {
   heartbeatMs?: number;
 }
 
-/** Space events reach readers of the space; instance events reach superadmins and the affected user. */
+/**
+ * What a space event needs, by target kind: the permission that reads the target. Kinds not
+ * listed need `audit:read`; documents need `content:read` on their type.
+ */
+const SPACE_EVENT_PERMISSIONS: Partial<Record<CoreAuditTargetKind, Permission>> = {
+  space: 'space:read',
+  apiHost: 'space:read',
+  environment: 'space:read',
+  tag: 'space:read',
+  contentType: 'contentType:read',
+  // Edited grants change what members may do, so every member refreshes the session.
+  role: 'space:read',
+  asset: 'asset:read',
+  menu: 'menu:read',
+  redirect: 'redirect:read',
+  credential: 'credential:read',
+  member: 'user:read',
+  invitation: 'user:read',
+  audit: 'audit:read',
+};
+
+/** The permission a space event needs; a plugin's `<pluginId>.<entity>` its `<pluginId>:read`. */
+function permissionToHear(targetKind: string): Permission {
+  const core = SPACE_EVENT_PERMISSIONS[targetKind as CoreAuditTargetKind];
+  if (core) return core;
+  const dot = targetKind.indexOf('.');
+  const read = dot > 0 ? (`${targetKind.slice(0, dot)}:read` as Permission) : null;
+  return read && allPermissions().includes(read) ? read : 'audit:read';
+}
+
+/**
+ * Space events reach those who may read their target there; instance events reach
+ * superadmins and the affected user.
+ */
 export function canHear(principal: Principal, event: RealtimeEvent): boolean {
-  if (event.spaceId) return can(principal, event.spaceId, 'space:read');
-  if (isSuperadmin(principal)) return true;
-  return (
-    (event.targetKind === 'user' || event.targetKind === 'member') &&
-    event.targetId === principal.userId
-  );
+  const { spaceId, targetKind } = event;
+  if (!spaceId) {
+    if (isSuperadmin(principal)) return true;
+    return (
+      (targetKind === 'user' || targetKind === 'member') && event.targetId === principal.userId
+    );
+  }
+  if (!can(principal, spaceId, 'space:read')) return false;
+  if (targetKind === 'content') {
+    // Without a type only a grant on every type will do.
+    return event.typeId
+      ? can(principal, spaceId, 'content:read', event.typeId)
+      : allowedTypeIds(principal, spaceId, 'content:read') === null;
+  }
+  // Their own membership changes what they see.
+  if (targetKind === 'member' && event.targetId === principal.userId) return true;
+  return can(principal, spaceId, permissionToHear(targetKind));
+}
+
+/**
+ * The event as `principal` receives it: who acted (an email address) only for those who may
+ * see the space's members, superadmins and the actor.
+ */
+export function asHeardBy(principal: Principal, event: RealtimeEvent): RealtimeEvent {
+  const { actor } = event;
+  const person = actor.kind === 'user' || actor.kind === 'apikey';
+  if (!person || actor.id === principal.userId || isSuperadmin(principal)) return event;
+  if (event.spaceId && can(principal, event.spaceId, 'user:read')) return event;
+  return { ...event, actor: { kind: actor.kind, id: null, label: '' } };
 }
 
 /** SSE feed of visible changes. No replay; the admin refetches on reconnect. */
@@ -46,7 +109,11 @@ export function realtimeRoutes(runtime: Runtime, options: RealtimeRouteOptions =
       const send = (event: RealtimeEvent): void => {
         if (!open || !caller || !canHear(caller, event)) return;
         queue.push(
-          stream.writeSSE({ event: 'change', id: String(++id), data: JSON.stringify(event) }),
+          stream.writeSSE({
+            event: 'change',
+            id: String(++id),
+            data: JSON.stringify(asHeardBy(caller, event)),
+          }),
         );
       };
       const unsubscribe = runtime.realtime.subscribe(send);
@@ -73,8 +140,16 @@ export function realtimeRoutes(runtime: Runtime, options: RealtimeRouteOptions =
             try {
               checked = await resolveRequestPrincipal(runtime, c.req.raw.headers);
             } catch (error) {
-              // A failed check keeps the session; the next heartbeat checks again.
-              runtime.manablox.logger.warn({ err: error, userId }, 'realtime session check failed');
+              if (ManabloxError.is(error) && error.key === 'auth.apiKey.invalid') {
+                // The key was revoked: the caller is gone.
+                checked = null;
+              } else {
+                // A failed check keeps the session; the next heartbeat checks again.
+                runtime.manablox.logger.warn(
+                  { err: error, userId },
+                  'realtime session check failed',
+                );
+              }
             }
             if (checked !== undefined) caller = checked;
             if (!caller) {

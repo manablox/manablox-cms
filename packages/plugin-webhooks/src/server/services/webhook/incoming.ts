@@ -5,8 +5,8 @@ import { verify } from './auth.js';
 import { DELIVERIES_KEPT, loggableHeaders, type WebhookContext } from './context.js';
 import type { IncomingCall, IncomingResult } from './types.js';
 
-/** Larger incoming bodies are refused, not truncated. */
-const MAX_INCOMING_BYTES = 1_048_576;
+/** Larger incoming bodies are refused, not truncated; the route stops them before reading. */
+export const MAX_INCOMING_BYTES = 1_048_576;
 
 /**
  * Verifies, logs (rejections too) and hands an incoming call to the `webhooks:received` hook
@@ -52,7 +52,9 @@ export async function receive(
 
   if (!webhook.enabled) await reject(ManabloxError.badRequest('plugins.webhooks.disabled'));
   if (call.raw.length > MAX_INCOMING_BYTES) {
-    await reject(ManabloxError.badRequest('plugins.webhooks.payload.tooLarge'));
+    await reject(
+      ManabloxError.tooLarge('plugins.webhooks.payload.tooLarge', { max: MAX_INCOMING_BYTES }),
+    );
   }
   const methods = webhook.methods.length ? webhook.methods : ['POST'];
   if (!methods.includes(call.method.toUpperCase() as WebhookMethod)) {

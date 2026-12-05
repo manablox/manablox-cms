@@ -6,7 +6,13 @@ import {
   type PublicMenu,
   type PublicRedirect,
 } from '@manablox/services';
-import { GraphQLObjectType, GraphQLSchema } from 'graphql';
+import {
+  GraphQLObjectType,
+  type GraphQLResolveInfo,
+  GraphQLSchema,
+  Kind,
+  type SelectionSetNode,
+} from 'graphql';
 import type { Builder, ContentPageShape, InterfaceRefOf, ObjectRefOf } from './builder.js';
 import type { GraphQLContext } from './context.js';
 
@@ -25,7 +31,13 @@ export function defineRoot(
   /** A page of documents with its total, for pagers. */
   const contentPageRef = builder.objectRef<ContentPageShape>('ContentPage').implement({
     fields: (t) => ({
-      items: t.field({ type: [contentInterface], resolve: (page) => page.items }),
+      // Sized by the `limit` of `contentsPage`.
+      items: t.field({
+        type: [contentInterface],
+        extensions: { listSize: 1 },
+        resolve: (page) => page.items,
+      }),
+      /** Counted only when the query selects it. */
       total: t.exposeInt('total'),
       limit: t.exposeInt('limit'),
       offset: t.exposeInt('offset'),
@@ -62,9 +74,10 @@ export function defineRoot(
   const listPage = (
     ctx: GraphQLContext,
     args: PublicListArgs & { spaceId?: string | null | undefined },
+    count: boolean,
   ) => {
     const spaceId = spaceOf(ctx, args.spaceId);
-    return spaceId ? ctx.reader.list(spaceId, args) : null;
+    return spaceId ? ctx.reader.list(spaceId, args, { count }) : null;
   };
 
   /** A redirect of the requested locale; see `redirects`. */
@@ -110,8 +123,8 @@ export function defineRoot(
       contentsPage: t.field({
         type: contentPageRef,
         args: listArgs,
-        resolve: async (_root, args, ctx) =>
-          (await listPage(ctx, args)) ?? {
+        resolve: async (_root, args, ctx, info) =>
+          (await listPage(ctx, args, selects(info, 'total'))) ?? {
             items: [],
             total: 0,
             limit: args.limit ?? PUBLIC_LIST_DEFAULT_LIMIT,
@@ -152,6 +165,21 @@ export function defineRoot(
       }),
     }),
   });
+}
+
+/** Whether the field being resolved selects `name`, through fragments, under any alias. */
+function selects(info: GraphQLResolveInfo, name: string): boolean {
+  const seen = new Set<string>();
+  const within = (selectionSet: SelectionSetNode | undefined): boolean =>
+    (selectionSet?.selections ?? []).some((selection) => {
+      if (selection.kind === Kind.FIELD) return selection.name.value === name;
+      if (selection.kind === Kind.INLINE_FRAGMENT) return within(selection.selectionSet);
+      const fragment = selection.name.value;
+      if (seen.has(fragment)) return false;
+      seen.add(fragment);
+      return within(info.fragments[fragment]?.selectionSet);
+    });
+  return info.fieldNodes.some((node) => within(node.selectionSet));
 }
 
 /** The schema without `spaceId` on any root field, so a pinned instance rejects it. */

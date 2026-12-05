@@ -8,6 +8,8 @@ interface FakeUser {
   email: string;
   name?: string;
   email_verified?: boolean;
+  /** Further claims, e.g. a provider's own verified claim. */
+  [claim: string]: unknown;
 }
 
 export interface FakeOidcProvider {

@@ -1,5 +1,6 @@
 /** The website process: its config from the environment, and its start. */
 import {
+  authConfigFromEnv,
   cacheConfigFromEnv,
   databaseConfigFromEnv,
   defineConfig,
@@ -12,7 +13,6 @@ import {
   type ManabloxConfig,
   type ManabloxPlugin,
   mediaConfigFromEnv,
-  requireEnv,
   storageConfigFromEnv,
 } from '@manablox/core';
 import { run } from '@manablox/server';
@@ -26,14 +26,16 @@ export interface WebsiteProcessOptions {
 }
 
 /**
- * The website process's config from the environment: `DATABASE_URL`, `AUTH_SECRET`, storage,
+ * The website process's config from the environment: `DATABASE_URL`, `SITE_SECRET`, storage,
  * media and cache like the API, `PORT` (3200), `SITE_EDITOR_ORIGIN`, `SITE_FORMS_API_URL` and
- * `SITE_FORMS_SECRET`.
+ * `SITE_FORMS_SECRET`. Outside production `AUTH_SECRET` stands in for `SITE_SECRET` and
+ * `MEDIA_SIGNING_SECRET`.
  */
 export function websiteProcessConfig(options: WebsiteProcessOptions = {}): ManabloxConfig {
   const cacheTtl = envOptionalNumber('CACHE_TTL');
   const formsApiUrl = envOptional('SITE_FORMS_API_URL');
   const formsSecret = envOptional('SITE_FORMS_SECRET');
+  const siteSecret = envOptional('SITE_SECRET');
   return defineConfig({
     database: databaseConfigFromEnv(),
     server: {
@@ -43,8 +45,8 @@ export function websiteProcessConfig(options: WebsiteProcessOptions = {}): Manab
       // A page pulls its stylesheet, fonts, images and scripts, so the budget is wider than an API's.
       rateLimit: envOptional('RATE_LIMIT') === 'off' ? false : { window: 60_000, max: 1200 },
     },
-    // Verifies share links and signs media URLs; no auth surface is mounted.
-    auth: { secret: requireEnv('AUTH_SECRET') },
+    // No auth surface is mounted; outside production the keys below derive from it.
+    auth: authConfigFromEnv(),
     storage: storageConfigFromEnv(),
     media: mediaConfigFromEnv(),
     cache: cacheConfigFromEnv(300),
@@ -53,6 +55,7 @@ export function websiteProcessConfig(options: WebsiteProcessOptions = {}): Manab
       websitePlugin({
         // The admin's origin, the only one that may frame the design canvas.
         editorOrigin: envList('SITE_EDITOR_ORIGIN', []),
+        ...(siteSecret ? { siteSecret } : {}),
         ...(cacheTtl !== undefined ? { cacheTtl } : {}),
         // Form submissions, forwarded to the management API; forms are off without both.
         ...(formsApiUrl && formsSecret

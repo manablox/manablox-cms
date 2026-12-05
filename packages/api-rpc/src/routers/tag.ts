@@ -27,7 +27,10 @@ export const tagRouter = {
     .input(spaceScoped.extend({ contentIds: z.array(uuid).max(200) }))
     .handler(async ({ input, context }) => {
       const rows = await context.content.storedMany(context.env, input.contentIds);
-      const byGroup = await context.tags.ofContent(rows.map((row) => row.localizationId));
+      const byGroup = await context.tags.ofContent(
+        input.spaceId,
+        rows.map((row) => row.localizationId),
+      );
       return Object.fromEntries(rows.map((row) => [row.id, byGroup.get(row.localizationId) ?? []]));
     }),
 

@@ -53,10 +53,7 @@
       "entry": ["test/fixtures/**/*.ts"]
     },
     "packages/plugin-workflows": {
-      "entry": ["drizzle.sqlite.config.ts", "src/server/db/schema/sqlite.ts"],
-      // Named only by the emitted declarations (the runtime's auth types), which a clone
-      // has not built yet.
-      "ignoreDependencies": ["@manablox/auth"]
+      "entry": ["drizzle.sqlite.config.ts", "src/server/db/schema/sqlite.ts"]
     },
     "packages/plugin-webhooks": {
       "entry": ["drizzle.sqlite.config.ts", "src/server/db/schema/sqlite.ts"]

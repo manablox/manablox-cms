@@ -8,6 +8,7 @@ export const NOT_SAVED = 'Not saved - see the errors marked';
 
 const MESSAGES: Partial<Record<ErrorKey, string>> = {
   'auth.unauthorized': 'You are not signed in.',
+  'auth.apiKey.invalid': 'That API key is not valid.',
   'auth.forbidden': 'You do not have permission to do that.',
   'auth.grant.ownerOnly': 'Only an owner can give, change or remove the owner role.',
   'auth.grant.beyondOwn': 'You can only hand out permissions you hold yourself: {grants}.',
@@ -24,6 +25,8 @@ const MESSAGES: Partial<Record<ErrorKey, string>> = {
   'auth.email.unverified':
     'Confirm your email address first - we sent you a link. Check your inbox and try again.',
   'auth.email.tokenInvalid': 'This link is invalid or has expired. Ask for a new one.',
+  'auth.reauthenticate':
+    'Sign out and in again to confirm it is you, then change the address within five minutes.',
   'auth.twoFactor.enrolmentRequired': 'Set up two-factor authentication before you continue.',
   'auth.twoFactor.required':
     'Two-factor authentication is required for your account and cannot be turned off.',
@@ -36,6 +39,10 @@ const MESSAGES: Partial<Record<ErrorKey, string>> = {
   'auth.sso.domain':
     'Your identity provider signed you in with an address this provider is not set up for.',
   'auth.sso.banned': 'This account is blocked. Ask an instance administrator.',
+  'auth.sso.unverified':
+    'Your identity provider did not confirm this address, so it was not joined to the existing account. Sign in with your password, or ask an instance administrator to check the provider.',
+  'auth.sso.superadmin':
+    'Instance administrator accounts are not joined to single sign-on by their address. Sign in with your password.',
   'auth.sso.noAccount':
     'There is no account for your address yet. Ask an instance administrator to invite you.',
   'auth.sso.seats':
@@ -64,6 +71,9 @@ const MESSAGES: Partial<Record<ErrorKey, string>> = {
   'control.suspended': 'This instance is suspended - nothing can be changed at the moment.',
   'service.unavailable': 'This is unavailable at the moment.',
   'request.invalid': 'The server could not read that request.',
+  'request.body.tooLarge': 'That request is larger than the {max} bytes allowed.',
+  'request.crossSite': 'That request came from a page on another site.',
+  'query.field.notReadable': 'You cannot filter by the field {field}: your role may not read it.',
   'request.unsupportedMediaType': 'The server only reads JSON here.',
   'internal.error': 'Something went wrong on the server.',
   'route.notFound': 'The server has nothing at that address.',
@@ -71,6 +81,8 @@ const MESSAGES: Partial<Record<ErrorKey, string>> = {
   'graphql.query.tooComplex':
     'That query asks for too much at once (limit {maxComplexity}) - request fewer fields or a smaller limit.',
   'graphql.query.tooLarge': 'That query has more than the {maxSelections} selections checked.',
+  'graphql.query.tooManyRootFields':
+    'That query selects more than the {maxRootFields} root fields allowed.',
   'graphql.body.tooLarge': 'That GraphQL request is larger than the {max} bytes allowed.',
   'graphql.introspection.disabled': 'This GraphQL endpoint does not share its schema.',
   'graphql.persisted.required': 'This GraphQL endpoint only runs its registered queries.',
@@ -141,6 +153,8 @@ const MESSAGES: Partial<Record<ErrorKey, string>> = {
   'content.parent.isData': 'A databag entry cannot hold other documents.',
   'content.data.hasParent': 'A databag entry has no place in the tree.',
   'content.translation.exists': 'That translation already exists.',
+  'content.localization.invalid':
+    'A translation has to join a document of the same type in this space and environment.',
   'content.type.notPublishable': 'Documents of this type cannot be published.',
   'content.schedule.notPublishable': 'Documents of this type cannot be scheduled.',
   'content.schedule.invalidWindow': 'The unpublish date must come after the publish date.',
@@ -241,9 +255,11 @@ const MESSAGES: Partial<Record<ErrorKey, string>> = {
   'net.tooLarge': 'The answer was larger than this instance may read.',
   'net.tooManyRedirects': 'That address redirected too many times.',
   'secret.keyMissing':
-    'The instance has no secret configured, so keys and credentials cannot be stored.',
+    'The instance has no secrets key configured, so keys and credentials cannot be stored.',
   'secret.undecryptable':
-    'The stored key cannot be read - the instance secret has changed. Enter the key again.',
+    'The stored key cannot be read - the secrets key has changed. Enter the key again.',
+  'secret.rotationPending':
+    'Stored keys and credentials are not readable until the operator runs manablox secrets rotate.',
   'credential.validation.failed': 'The credential could not be saved - see the parts marked.',
   'credential.notFound': 'That credential no longer exists.',
   'credential.name.required': 'A name is required.',
@@ -251,6 +267,8 @@ const MESSAGES: Partial<Record<ErrorKey, string>> = {
   'credential.slug.taken': 'Another credential already goes by that name.',
   'credential.kind.unknown': 'The server does not know that kind of credential.',
   'credential.field.required': 'This is required.',
+  'credential.header.invalid': '"{name}" is not a valid header name.',
+  'credential.headers.required': 'Add at least one header.',
   'credential.create.failed': 'The credential could not be saved.',
   'credential.oauth.exchangeFailed':
     'The refresh token could not be exchanged - check the client id, secret and token endpoint.',

@@ -174,7 +174,7 @@ function readStep(
   // The model names other records; the node holds their ids.
   const fields = node as unknown as Record<string, unknown>;
   for (const ref of workflowNodeIdRefs(node)) {
-    fields[ref.field] = resolveRef(ref, step[ref.kind] ?? ref.id, key, action, context, problems);
+    fields[ref.field] = resolveRef(ref, step[ref.step] ?? ref.id, key, action, context, problems);
   }
   return node;
 }
@@ -203,9 +203,17 @@ function resolveRef(
     problems.push(`Step "${key}" names the credential "${raw}", which does not exist.`);
     return null;
   }
-  if (action?.credential && !action.credential.kinds.includes(credential.kind)) {
+  const kinds =
+    ref.field === 'signingCredentialId'
+      ? action?.signing
+        ? ['signing']
+        : []
+      : action?.credential?.kinds;
+  if (kinds && !kinds.includes(credential.kind)) {
     problems.push(
-      `Step "${key}" names the credential "${raw}", a ${credential.kind} credential; the action takes ${action.credential.kinds.join(' or ')}.`,
+      kinds.length
+        ? `Step "${key}" names the credential "${raw}", a ${credential.kind} credential; the action takes ${kinds.join(' or ')}.`
+        : `Step "${key}" names a signing credential, but its action signs nothing.`,
     );
     return null;
   }

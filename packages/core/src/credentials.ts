@@ -9,9 +9,27 @@ export const CREDENTIAL_KINDS = [
   'oauth2',
   'smtp',
   'signing',
+  'headers',
   'custom',
 ] as const;
 export type CredentialKind = (typeof CREDENTIAL_KINDS)[number];
+
+/** Kinds without declared fields: each value is named by whoever adds it, and is secret. */
+export function freeFormCredential(kind: CredentialKind): boolean {
+  return kind === 'headers' || kind === 'custom';
+}
+
+/** An HTTP header name (RFC 9110 token). */
+export const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+/**
+ * Whether a request header carries a secret by its name: authorization, cookies, API keys,
+ * tokens, passwords. Such a header belongs in a `headers` credential, not in plain settings.
+ */
+export function isSecretHeaderName(name: string): boolean {
+  const lower = name.trim().toLowerCase();
+  return lower === 'cookie' || /auth|token|secret|key|password|session|signature/.test(lower);
+}
 
 /** The header an API key goes in when its credential names none. */
 export const API_KEY_HEADER = 'X-Api-Key';
@@ -117,6 +135,12 @@ export const CREDENTIAL_KIND_SPECS: Record<
         hint: 'The same string both ends hold. Long and random.',
       },
     ],
+  },
+  headers: {
+    label: 'Request headers',
+    description:
+      'Headers sent with each request, every value secret: an API key, a token, a cookie.',
+    fields: [],
   },
   custom: {
     label: 'Free-form',

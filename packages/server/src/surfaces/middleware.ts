@@ -5,7 +5,9 @@ import { requestId } from 'hono/request-id';
 import { secureHeaders } from 'hono/secure-headers';
 import type { Runtime } from '../bootstrap.js';
 import { attribution } from '../middleware/attribution.js';
+import { requestBodyLimit } from '../middleware/body-limit.js';
 import { clientIpResolver, trustedProxyList } from '../middleware/client-ip.js';
+import { crossSiteGuard, originsOf } from '../middleware/cross-site.js';
 import { deliveryCache } from '../middleware/delivery-cache.js';
 import { principalOf } from '../middleware/principal.js';
 import { currentQueryCount, queryCount } from '../middleware/query-count.js';
@@ -16,6 +18,9 @@ import { publicHostResolution, publicSpaceOf } from './public-host.js';
 
 /** Management paths whose `principal()` counts `management.session` per user. */
 const PRINCIPAL_PATHS = /^\/(rpc|api\/v1|upload|transfer|realtime|plugins)\//;
+
+/** Management paths a signed-in browser writes to with its cookies. */
+const COOKIE_WRITE_PATHS = ['/rpc/*', '/api/v1/*', '/upload/*', '/transfer/*', '/plugins/*'];
 
 /** The prebuilt admin's hashed, immutable files, which the rate limit leaves alone. */
 const ADMIN_STATIC = /^\/(assets\/|admin\/plugins\/[^/]+\/[^/]+\/)/;
@@ -49,6 +54,18 @@ export function mountMiddleware(
     app.use('*', mode.isPublic ? publicSecureHeaders() : managementSecureHeaders());
     app.use('*', mode.isPublic ? publicCors() : managementCors(manablox.config.server.cors));
   }
+
+  if (!mode.isPublic && !mode.plugin) {
+    const { cors, publicUrl, adminUrl } = manablox.config.server;
+    const guard = crossSiteGuard(
+      originsOf([...(cors && cors.origin !== '*' ? cors.origin : []), publicUrl, adminUrl]),
+    );
+    for (const path of COOKIE_WRITE_PATHS) app.use(path, guard);
+  }
+
+  // Before anything reads a body. GraphQL, uploads and imports have limits of their own.
+  const sized = requestBodyLimit(manablox.config.server.maxBodyBytes);
+  for (const path of ['/rpc/*', '/api/*', '/control/*']) app.use(path, sized);
 
   // Before anything that can refuse the request, so its errors answer in the GraphQL shape.
   if (mode.scopes.has('graphql')) {
@@ -144,6 +161,8 @@ function surfaceRateLimits(
     }
     const apiKey = c.req.header('x-api-key');
     if (apiKey) {
+      // Each made-up key would get a bucket of its own; a refused one also costs its address.
+      c.set('rateLimitRefusedKey', { rule: 'management.session', fallback });
       return {
         spaceId: null,
         hits: [{ rule: 'management.apiKey', key: credentialKey(apiKey), fallback }],

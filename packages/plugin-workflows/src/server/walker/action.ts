@@ -26,7 +26,8 @@ export async function runAction(
     walk.signal.throwIfAborted();
     await assertActionAllowed(walk.manablox, walk.env.registry, walk.workflow.spaceId, node.action);
     const credential = await credentialFor(walk, node, action);
-    const result = await action.execute(contextFor(walk, node, credential));
+    const signing = await signingFor(walk, node, action);
+    const result = await action.execute(contextFor(walk, node, credential, signing));
 
     if (result.kind === 'stop') {
       walk.log.push(entry('stopped', result.message));
@@ -77,6 +78,7 @@ function contextFor(
   walk: WalkerHost,
   node: WorkflowActionNode,
   credential: CredentialSecret | null,
+  signing: CredentialSecret | null,
 ): WorkflowActionContext {
   const { context, env, manablox, workflow } = walk;
   return {
@@ -95,6 +97,7 @@ function contextFor(
     resolve: (path: string) => resolvePath(context, path),
     fetch: env.fetch,
     credential,
+    signing,
     secret: (value: string) => {
       if (value) walk.secrets.add(value);
     },
@@ -124,6 +127,33 @@ async function credentialFor(
     throw new ManabloxError('plugins.workflows.action.credentialKind');
   }
   // Registered before running so a failure cannot log the secret.
+  for (const value of Object.values(credential.data)) if (value) walk.secrets.add(value);
+  return credential;
+}
+
+/** The node's `signing` credential, for an action that signs. */
+async function signingFor(
+  walk: WalkerHost,
+  node: WorkflowActionNode,
+  action: AnyWorkflowAction,
+): Promise<CredentialSecret | null> {
+  if (!node.signingCredentialId || !action.signing) return null;
+  if (!walk.env.credentials) throw new ManabloxError('credential.notFound');
+  const credential = await walk.env.credentials.resolve(
+    walk.workflow.spaceId,
+    node.signingCredentialId,
+  );
+  if (credential.kind !== 'signing') {
+    throw new ManabloxError('plugins.workflows.action.credentialKind');
+  }
+  // An empty slot (an import not filled in yet) fails the node rather than sending unsigned.
+  if (!credential.data.secret) {
+    throw new RunError(
+      'plugins.workflows.run.signingEmpty',
+      { name: credential.name },
+      `The signing credential "${credential.name}" holds no secret`,
+    );
+  }
   for (const value of Object.values(credential.data)) if (value) walk.secrets.add(value);
   return credential;
 }

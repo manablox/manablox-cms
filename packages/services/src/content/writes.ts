@@ -8,7 +8,7 @@ import {
   scopeSpaceId,
   snapshotChanges,
 } from '@manablox/core';
-import type { ContentRow, DeleteChildren } from '@manablox/db';
+import type { ContentRow, DeleteChildren, Repositories } from '@manablox/db';
 import { blockInstanceChecks } from '../block-extensions.js';
 import { CONTENT_DIFF, type ContentCore, freeSlug, slugConflict, toWriteInput } from './core.js';
 import { propagateSharedFields } from './localization.js';
@@ -68,6 +68,9 @@ export class ContentWrites {
     const scope = input.environmentId
       ? { spaceId: prepared.spaceId, environmentId: input.environmentId }
       : prepared.spaceId;
+    if (prepared.localizationId) {
+      await assertJoinable(repos, scope, prepared.localizationId, prepared.typeId, prepared.locale);
+    }
     await core.assertUnique(contentType, prepared.fields, {
       spaceId: prepared.spaceId,
       environmentId: input.environmentId,
@@ -263,13 +266,7 @@ export class ContentWrites {
       throw ManabloxError.badRequest('content.translation.sameLocale', { locale });
     }
 
-    const existing = await this.core.repos.content.listByLocalization(
-      scopeOf(source),
-      source.localizationId,
-    );
-    const clash = existing.find((sibling) => sibling.locale === locale);
-    if (clash) throw ManabloxError.conflict('content.translation.exists', { locale, id: clash.id });
-
+    // `create` refuses a locale the group already has.
     return this.create(
       {
         spaceId: source.spaceId,
@@ -352,4 +349,30 @@ export class ContentWrites {
       return rows.length;
     });
   }
+}
+
+/**
+ * A caller-chosen localization group is new (no document anywhere has it, e.g. a code
+ * template's fixed id), or one the document joins as a translation: documents of the same
+ * type in the same space and environment, none in `locale`. Tags, shared fields and menus
+ * follow the group id, so a foreign one would reach another space's or another type's
+ * documents.
+ */
+async function assertJoinable(
+  repos: Repositories,
+  scope: Scope,
+  localizationId: string,
+  typeId: string,
+  locale: string,
+): Promise<void> {
+  const group = await repos.content.listByLocalization(scope, localizationId);
+  if (group.length === 0) {
+    if (!(await repos.content.localizationInUse(localizationId))) return;
+    throw ManabloxError.badRequest('content.localization.invalid', { localizationId });
+  }
+  if (group.some((row) => row.typeId !== typeId)) {
+    throw ManabloxError.badRequest('content.localization.invalid', { localizationId });
+  }
+  const clash = group.find((row) => row.locale === locale);
+  if (clash) throw ManabloxError.conflict('content.translation.exists', { locale, id: clash.id });
 }

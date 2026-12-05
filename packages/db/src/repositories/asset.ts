@@ -1,5 +1,17 @@
 import { type Loose, ManabloxError } from '@manablox/core';
-import { and, desc, eq, inArray, notInArray, or, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  lte,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import { batches } from '../batch.js';
 import type { Database, Executor } from '../client.js';
 import { escapeLike } from '../dialect.js';
@@ -49,6 +61,8 @@ export interface AssetFilter {
   published?: boolean | undefined;
   /** With `published`, a staging environment whose documents count besides production's. */
   stagingId?: string | null | undefined;
+  /** Only assets whose `publishAt`/`unpublishAt` window is open at this time. */
+  availableAt?: Date | undefined;
 }
 
 export class AssetRepository extends Repository {
@@ -79,16 +93,31 @@ export class AssetRepository extends Repository {
   }
 
   /** `spaceId` is a tenant boundary; without it any asset id resolves. */
-  async listByIds(ids: string[], spaceId?: string | null): Promise<AssetRow[]> {
+  async listByIds(
+    ids: string[],
+    spaceId?: string | null,
+    options: { availableAt?: Date | undefined } = {},
+  ): Promise<AssetRow[]> {
     const { assets } = this.t;
     const out: AssetRow[] = [];
     for (const batch of batches(ids, 1, this.dialect.maxParameters)) {
-      const where = spaceId
-        ? and(inArray(assets.id, batch), this.inSpace(spaceId))
-        : inArray(assets.id, batch);
+      const where = and(
+        inArray(assets.id, batch),
+        spaceId ? this.inSpace(spaceId) : undefined,
+        options.availableAt ? this.available(options.availableAt) : undefined,
+      );
       out.push(...(await this.db.select().from(assets).where(where)));
     }
     return out;
+  }
+
+  /** The asset on the row being read is inside its availability window at `at`. */
+  private available(at: Date): SQL {
+    const { assets } = this.t;
+    return and(
+      or(isNull(assets.publishAt), lte(assets.publishAt, at)),
+      or(isNull(assets.unpublishAt), gt(assets.unpublishAt, at)),
+    ) as SQL;
   }
 
   /** The space the asset's bytes count in, or `null` when it is in none. */
@@ -142,6 +171,7 @@ export class AssetRepository extends Repository {
         sql`exists (select 1 from ${assetUsages} where ${assetUsages.assetId} = ${assets.id} and ${eq(assetUsages.published, true)} and ${publishedIn(this.t, filter.stagingId)})`,
       );
     }
+    if (filter.availableAt) conditions.push(this.available(filter.availableAt));
 
     return this.paginate(assets, and(...conditions), desc(assets.createdAt), pagination);
   }

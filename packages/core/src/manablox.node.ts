@@ -15,6 +15,7 @@ import { type ManabloxPlugin, pluginFeatureKey, pluginId } from './plugin.js';
 import { type Contribution, collectContributions } from './plugin-contributions.js';
 import type { PluginContext, PluginLookup } from './plugin-extensions.js';
 import { ContentTypeRegistry } from './registry.js';
+import { purposeSecret } from './secrets.node.js';
 import { systemContentTypes } from './system-types.js';
 import type { ContentRecord, ContentTypeDefinition } from './types.js';
 
@@ -72,7 +73,7 @@ export class Manablox {
   private rebuilding: Promise<void> = Promise.resolve();
 
   constructor(config: ManabloxConfig) {
-    this.config = resolveConfig(config);
+    this.config = withPurposeSecrets(resolveConfig(config));
     this.logging = createLogging(this.config.logging);
     this.logger = this.logging.logger;
     // Registered first so it runs last; other disposers may still log.
@@ -495,4 +496,16 @@ function hookSpaceId(payload: unknown, context: unknown): string | null {
 
 export function createManablox(config: ManabloxConfig): Manablox {
   return new Manablox(config);
+}
+
+/** The keys a config leaves out, derived from `auth.secret` outside production. */
+function withPurposeSecrets(config: ResolvedConfig): ResolvedConfig {
+  const authSecret = config.auth.secret;
+  const key = purposeSecret(config.secrets.key, authSecret, 'secrets');
+  const signingSecret = purposeSecret(config.media.signingSecret, authSecret, 'media-signing');
+  return Object.freeze({
+    ...config,
+    secrets: key ? { key } : {},
+    media: { ...config.media, ...(signingSecret ? { signingSecret } : {}) },
+  });
 }

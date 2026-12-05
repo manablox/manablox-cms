@@ -23,6 +23,8 @@ const IMPORT = "import { websitePlugin } from '@manablox/plugin-website';";
 const MANAGEMENT_PLUGIN = `  websitePlugin({
     // The website process (manablox.site.config.ts), which the admin frames for the design canvas.
     url: envOptional('SITE_URL'),
+    // Signs share links the website process checks; the same SITE_SECRET on both.
+    siteSecret: envOptional('SITE_SECRET'),
     // Accepts the website process's form submissions at /plugins/website/forms/submit.
     forms: { secret: envOptional('SITE_FORMS_SECRET') },
   }),`;
@@ -62,7 +64,7 @@ export function websiteTemplates({ instance, values }: CliTemplateContext): CliT
       __SITE_PORT__: String(sitePort),
       __SITE_URL__: siteUrl(instance.byDomain, sitePort),
     },
-    secrets: ['__SITE_FORMS_SECRET__'],
+    secrets: ['__SITE_FORMS_SECRET__', '__SITE_SECRET__'],
     processes: [{ name: 'site', port: 3200, readOnly: true, label: 'the site process' }],
     dependencies: { '@manablox/plugin-website': instance.manabloxVersion },
     slots: {

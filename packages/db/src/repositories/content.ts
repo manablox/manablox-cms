@@ -94,6 +94,12 @@ export class ContentRepository {
     return this.reads.listExistingLocalizationIds(...args);
   }
 
+  localizationInUse(
+    ...args: Parameters<ContentReads['localizationInUse']>
+  ): ReturnType<ContentReads['localizationInUse']> {
+    return this.reads.localizationInUse(...args);
+  }
+
   listLocalizationSiblingIds(
     ...args: Parameters<ContentReads['listLocalizationSiblingIds']>
   ): ReturnType<ContentReads['listLocalizationSiblingIds']> {
@@ -118,6 +124,12 @@ export class ContentRepository {
 
   batches(...args: Parameters<ContentReads['batches']>): ReturnType<ContentReads['batches']> {
     return this.reads.batches(...args);
+  }
+
+  searchTextBatches(
+    ...args: Parameters<ContentReads['searchTextBatches']>
+  ): ReturnType<ContentReads['searchTextBatches']> {
+    return this.reads.searchTextBatches(...args);
   }
 
   countSummary(
@@ -199,6 +211,12 @@ export class ContentRepository {
   }
 
   // --- writes ------------------------------------------------------------------
+
+  setSearchText(
+    ...args: Parameters<ContentWrites['setSearchText']>
+  ): ReturnType<ContentWrites['setSearchText']> {
+    return this.writes.setSearchText(...args);
+  }
 
   create(...args: Parameters<ContentWrites['create']>): ReturnType<ContentWrites['create']> {
     return this.writes.create(...args);

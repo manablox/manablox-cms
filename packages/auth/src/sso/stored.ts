@@ -13,6 +13,8 @@ export interface StoredOidc {
   tokenEndpointAuthentication: 'client_secret_basic' | 'client_secret_post';
   pkce: boolean;
   scopes: string[];
+  /** Manablox's: the claim saying the IdP verified the address; `email_verified` when unset. */
+  verifiedClaim?: string | undefined;
 }
 
 /** Stored SAML config, as better-auth's `sso` plugin reads it, plus Manablox's own keys. */
@@ -29,6 +31,8 @@ export interface StoredSaml {
   idpInitiated?: boolean | undefined;
   landingPath?: string | undefined;
   mapping?: { email?: string; name?: string } | undefined;
+  /** Manablox's: the attribute saying the IdP verified the address; none when unset. */
+  verifiedAttribute?: string | undefined;
 }
 
 export function parseJson<T>(value: string | null): T | null {

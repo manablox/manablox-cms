@@ -37,7 +37,7 @@ export function uploadRoutes(runtime: Runtime): Hono {
       throw ManabloxError.tooLarge('asset.tooLarge', { size: length, max: rules.maxFileSize });
     }
 
-    const form = await readUpload(c.req.raw, rules.maxFileSize);
+    const form = await readUpload(c.req.raw, rules.maxFileSize, rules.maxFileSize + ENVELOPE_BYTES);
     let asset: AssetRow;
     try {
       asset = await runtime.media.upload({
@@ -93,8 +93,12 @@ interface ParsedUpload {
   fields: { alt?: string; title?: string };
 }
 
-/** Streams the `file` part to a temp file and collects `alt` and `title`. */
-function readUpload(request: Request, maxFileSize: number): Promise<ParsedUpload> {
+/** Streams the `file` part to a temp file and collects `alt` and `title`; at most `maxBodyBytes` in all. */
+function readUpload(
+  request: Request,
+  maxFileSize: number,
+  maxBodyBytes: number,
+): Promise<ParsedUpload> {
   const type = request.headers.get('content-type') ?? '';
   if (!request.body || !type.toLowerCase().startsWith('multipart/form-data')) {
     throw ManabloxError.badRequest('asset.file.required');
@@ -151,6 +155,15 @@ function readUpload(request: Request, maxFileSize: number): Promise<ParsedUpload
       }, fail);
     });
     body.on('error', fail);
+    // The whole body counts, not only the file part: a part the parser skips is drained, and
+    // without a Content-Length nothing else stops it.
+    let read = 0;
+    body.on('data', (chunk: Buffer) => {
+      read += chunk.length;
+      if (read > maxBodyBytes) {
+        fail(ManabloxError.tooLarge('asset.tooLarge', { size: read, max: maxFileSize }));
+      }
+    });
     body.pipe(parser);
   });
 }

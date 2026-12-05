@@ -5,7 +5,7 @@ import {
   type Scope,
   scopeSpaceId,
 } from '@manablox/core';
-import { and, asc, count, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, lte, ne, sql } from 'drizzle-orm';
 import { batches } from '../../batch.js';
 import { keysetBatches, type Paginated, paginate } from '../../pagination.js';
 import {
@@ -88,9 +88,10 @@ export class ContentReads extends ContentBase {
     return out;
   }
 
-  /** Children of many parents in one query, for the tree loader. */
+  /** The first `perParent` children of each of many parents in one query, for the tree loader. */
   async listByParents(
     parentIds: string[],
+    perParent: number,
     published = false,
     scope?: Scope | null,
   ): Promise<ContentRow[]> {
@@ -99,10 +100,21 @@ export class ContentReads extends ContentBase {
     const where = scope
       ? and(inArray(table.parentId, parentIds), this.inEnvironment(table, scope))
       : inArray(table.parentId, parentIds);
+    const ranked = this.db
+      .select({
+        id: table.id,
+        rank: sql<number>`row_number() over (partition by ${table.parentId} order by ${siblingOrder(table)})`.as(
+          'rank',
+        ),
+      })
+      .from(table)
+      .where(where)
+      .as('ranked');
+    const first = this.db.select({ id: ranked.id }).from(ranked).where(lte(ranked.rank, perParent));
     return this.db
       .select(this.readColumns(table))
       .from(table)
-      .where(where)
+      .where(inArray(table.id, first))
       .orderBy(siblingOrder(table)) as unknown as Promise<ContentRow[]>;
   }
 
@@ -272,11 +284,24 @@ export class ContentReads extends ContentBase {
     return left;
   }
 
+  /** Whether any document, in any space or environment, belongs to the localization group. */
+  async localizationInUse(localizationId: string): Promise<boolean> {
+    const { contents } = this.t;
+    const [row] = await this.db
+      .select({ id: contents.id })
+      .from(contents)
+      .where(eq(contents.localizationId, localizationId))
+      .limit(1);
+    return row !== undefined;
+  }
+
+  /** `count: false` skips the count for callers that do not read `total`, see `paginate`. */
   async page(
     filter: ContentFilter,
     pagination: Pagination,
     sorts: ContentSort[] = [],
     published = false,
+    options: { count?: boolean } = {},
   ): Promise<Paginated<ContentRow>> {
     const table = this.table(published);
     const where = buildContentWhere(this.dialect, table, filter, this.registry);
@@ -285,6 +310,7 @@ export class ContentReads extends ContentBase {
       orderBy: buildOrderBy(sorts),
       pagination,
       columns: this.readColumns(table),
+      count: options.count,
     });
   }
 
@@ -303,6 +329,27 @@ export class ContentReads extends ContentBase {
       order: keysetOrder(table, options.sorts ?? []),
       batch: options.batch ?? WALK_BATCH,
       columns: this.readColumns(table),
+    });
+  }
+
+  /**
+   * Every document's stored search text with what it is derived from, in batches by id, for
+   * rebuilding it. `published` walks the published projection.
+   */
+  searchTextBatches(
+    published: boolean,
+    batch = WALK_BATCH,
+  ): AsyncGenerator<Array<Pick<ContentRow, 'id' | 'typeId' | 'fields' | 'searchText'>>> {
+    const table = this.table(published);
+    return keysetBatches(this.db, table, {
+      order: [],
+      batch,
+      columns: {
+        id: table.id,
+        typeId: table.typeId,
+        fields: table.fields,
+        searchText: table.searchText,
+      },
     });
   }
 

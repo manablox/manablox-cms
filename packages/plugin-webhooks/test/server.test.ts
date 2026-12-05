@@ -105,6 +105,23 @@ describe('with the workflows plugin', () => {
   });
 
   describe('the incoming route', () => {
+    it('SEC-M1 refuses an oversized body before it looks anything up', async () => {
+      const big = 'x'.repeat(1_048_577);
+      // No such endpoint: a 404 would mean the whole body was read before the lookup.
+      const path = `/plugins/webhooks/in/${spaceId}/nobody-here`;
+      const declared = await server.call(path, {
+        body: big,
+        headers: { 'content-length': String(big.length) },
+      });
+      expect(declared.status).toBe(413);
+      // Without a length, the stream is cut off once it passes the limit.
+      const streamed = await server.call(path, { body: big });
+      expect(streamed.status).toBe(413);
+      expect(await json(streamed)).toMatchObject({
+        error: { key: 'plugins.webhooks.payload.tooLarge' },
+      });
+    });
+
     it('answers at /plugins/webhooks/in with 202 and logs the call', async () => {
       const hook = await inbox('orders');
       const response = await server.call(`/plugins/webhooks/in/${spaceId}/orders`, {

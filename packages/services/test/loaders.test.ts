@@ -172,3 +172,58 @@ describe('asset filter relations', () => {
     expect(await listed(true)).toEqual([]);
   });
 });
+
+describe('SEC-M14 assets outside their availability window', () => {
+  const settings = { multiple: true, selection: 'filter', accept: ['image/'], limit: 100 };
+  const delivered = async (id: string) => {
+    const loaders = createLoaders(ctx.repos, true, {
+      spaceId: ctx.spaceId,
+      publishedAssetsOnly: true,
+    });
+    const listed = await loaders.relationQuery.load({
+      fieldId: 'gallery',
+      target: 'asset',
+      settings,
+      spaceId: ctx.spaceId,
+    });
+    return {
+      loaded: (await loaders.asset.load(id)) !== null,
+      listed: listed.items.some((row) => row.id === id),
+    };
+  };
+
+  it('are delivered neither by id nor in lists', async () => {
+    const article = (
+      await ctx.content.list(
+        { spaceId: ctx.spaceId, typeIds: [ctx.ids.article as string], search: 'Article 8' },
+        { limit: 1, offset: 0 },
+      )
+    ).items[0];
+    const id = heroIds[8] as string;
+    expect(article?.fields.hero).toBe(id);
+    await ctx.content.publish(ctx.spaceId, article?.id as string);
+    expect(await delivered(id)).toEqual({ loaded: true, listed: true });
+
+    const hour = 3_600_000;
+    try {
+      await ctx.repos.assets.update(id, { publishAt: new Date(Date.now() + hour) });
+      expect(await delivered(id)).toEqual({ loaded: false, listed: false });
+
+      await ctx.repos.assets.update(id, {
+        publishAt: new Date(Date.now() - hour),
+        unpublishAt: new Date(Date.now() - 1000),
+      });
+      expect(await delivered(id)).toEqual({ loaded: false, listed: false });
+
+      await ctx.repos.assets.update(id, { unpublishAt: new Date(Date.now() + hour) });
+      expect(await delivered(id)).toEqual({ loaded: true, listed: true });
+
+      // The admin still sees it.
+      await ctx.repos.assets.update(id, { publishAt: new Date(Date.now() + hour) });
+      expect(await createLoaders(ctx.repos).asset.load(id)).not.toBeNull();
+    } finally {
+      await ctx.repos.assets.update(id, { publishAt: null, unpublishAt: null });
+      await ctx.content.unpublish(ctx.spaceId, article?.id as string);
+    }
+  });
+});

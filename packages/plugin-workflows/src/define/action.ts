@@ -26,6 +26,8 @@ export interface WorkflowActionContext<C = Record<string, unknown>> {
   /** Guarded: private addresses are refused, size and redirects are capped. */
   fetch: typeof fetch;
   credential: CredentialSecret | null;
+  /** The `signing` credential, for an action that declares `signing`. */
+  signing: CredentialSecret | null;
   /** Scrubs a string from this run's log. Credentials are scrubbed already. */
   secret: (value: string) => void;
   logger: Logger;

@@ -1,4 +1,10 @@
-import type { CacheConfig, DatabaseConfig, MailConfig } from './config.js';
+import type {
+  AuthConfig,
+  CacheConfig,
+  DatabaseConfig,
+  MailConfig,
+  SecretsConfig,
+} from './config.js';
 import type { LogAdapterConfig, LoggingConfig, LogLevel } from './logger.node.js';
 import { MAIL_DRIVERS, type MailDriver, type MailTransportConfig } from './mail.js';
 import type { MediaConfig, StorageConfig } from './media-config.js';
@@ -101,6 +107,18 @@ export function controlApiConfigFromEnv(env: Env = process.env): ControlApiConfi
  * `DATABASE_URL` (after `urlVar` when given) and pool size; `DATABASE_AUTH_TOKEN` for a remote
  * libSQL or Turso database, `DATABASE_SSL` and `MIGRATION_DATABASE_URL` for Postgres.
  */
+/** `AUTH_SECRET`, when set: public processes need it only outside production. */
+export function authConfigFromEnv(env: Env = process.env): AuthConfig {
+  const secret = envOptional('AUTH_SECRET', env);
+  return secret ? { secret } : {};
+}
+
+/** `SECRETS_KEY`; outside production, unset, it is derived from `AUTH_SECRET`. */
+export function secretsConfigFromEnv(env: Env = process.env): SecretsConfig {
+  const key = envOptional('SECRETS_KEY', env);
+  return key ? { key } : {};
+}
+
 export function databaseConfigFromEnv(
   options: { urlVar?: string } = {},
   env: Env = process.env,
@@ -132,13 +150,17 @@ export function cacheConfigFromEnv(
   };
 }
 
-/** The media signing secret (`MEDIA_SIGNING_SECRET`, else `AUTH_SECRET`) and transform cache. */
+/**
+ * The media signing secret (`MEDIA_SIGNING_SECRET`; outside production, unset, derived from
+ * `AUTH_SECRET`) and transform cache.
+ */
 export function mediaConfigFromEnv(
   options: { cachePathVar?: string; cachePath?: string } = {},
   env: Env = process.env,
 ): MediaConfig {
+  const signingSecret = envOptional('MEDIA_SIGNING_SECRET', env);
   return {
-    signingSecret: envOptional('MEDIA_SIGNING_SECRET', env) ?? requireEnv('AUTH_SECRET', env),
+    ...(signingSecret ? { signingSecret } : {}),
     cachePath: envString(
       options.cachePathVar ?? 'MEDIA_CACHE_PATH',
       options.cachePath ?? './data/media-cache',

@@ -59,6 +59,8 @@ export interface Principal {
   allowedGrants?: readonly string[] | null;
   /** Signed in, but the two-factor policy asks for enrolment first; holds no grants. */
   twoFactorPending?: boolean;
+  /** When the session began; absent for API keys. */
+  signedInAt?: Date;
 }
 
 /** The principal as the audit log records it; anonymous requests act as the system. */

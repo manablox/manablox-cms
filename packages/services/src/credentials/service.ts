@@ -5,11 +5,20 @@ import {
   type CredentialKind,
   type CredentialView,
   type ErrorDetail,
+  freeFormCredential,
+  HEADER_NAME,
   ManabloxError,
   slugify,
   smtpOptionsFromUrl,
 } from '@manablox/core';
-import { decryptSecret, encryptSecret, type Manablox, secretHint } from '@manablox/core/node';
+import {
+  decryptSecret,
+  encryptSecret,
+  isLegacySecret,
+  type Manablox,
+  secretHint,
+  uuid,
+} from '@manablox/core/node';
 import type { CredentialRow, Paginated, Pagination, Repositories } from '@manablox/db';
 import { credentialAuditor, requireInSpace } from '../lib.js';
 
@@ -20,6 +29,11 @@ export interface CredentialInput {
   provider?: string | undefined;
   /** Field name -> value. An omitted secret field keeps its stored value. */
   data: Record<string, string>;
+}
+
+/** What a credential's secret is bound to: decrypted in another row or space it fails. */
+export function credentialContext(spaceId: string, id: string): string {
+  return `credentials:${spaceId}:${id}`;
 }
 
 /**
@@ -59,14 +73,17 @@ export class CredentialService {
   async create(spaceId: string, input: CredentialInput): Promise<CredentialView> {
     const valid = this.validate(input, {});
     const slug = await this.uniqueSlug(spaceId, valid.slug, null);
+    // Known before the insert: the secret is bound to it.
+    const id = uuid();
     const row = await this.repos.transaction(async (tx) => {
       const row = await tx.credentials.create({
+        id,
         spaceId,
         name: valid.name,
         slug,
         kind: valid.kind,
         provider: valid.provider,
-        data: this.seal(valid.data),
+        data: this.seal(spaceId, id, valid.data),
         hint: this.hintOf(valid.kind, valid.data),
       });
       await this.audit.in(tx).record('credential.create', row);
@@ -113,7 +130,7 @@ export class CredentialService {
         slug,
         kind: valid.kind,
         provider: valid.provider,
-        data: this.seal(valid.data),
+        data: this.seal(spaceId, id, valid.data),
         hint: this.hintOf(valid.kind, valid.data),
       });
       await this.audit.in(tx).record('credential.update', row);
@@ -150,16 +167,21 @@ export class CredentialService {
     };
   }
 
-  /** Encrypts a field map and its hint, for the code-resource reconciler. */
+  /** Encrypts a field map for the credential `id` and its hint, for the code-resource reconciler. */
   sealFields(
+    target: { spaceId: string; id: string },
     kind: CredentialKind,
     values: Record<string, string>,
   ): { data: string; hint: string | null } {
-    return { data: this.seal(values), hint: this.hintOf(kind, values) };
+    return { data: this.seal(target.spaceId, target.id, values), hint: this.hintOf(kind, values) };
   }
 
-  /** Compares decrypted values; ciphertexts differ per nonce. */
+  /**
+   * Compares decrypted values; ciphertexts differ per nonce. A value waiting for the rotation
+   * never matches, so a declared one replaces it.
+   */
   matchesFields(row: CredentialRow, values: Record<string, string>): boolean {
+    if (row.data && isLegacySecret(row.data)) return false;
     const stored = this.open(row);
     const names = new Set([...Object.keys(stored), ...Object.keys(values)]);
     return [...names].every((name) => stored[name] === values[name]);
@@ -168,6 +190,8 @@ export class CredentialService {
   /** Whether a stored credential actually holds a secret. */
   hasSecret(row: CredentialRow): boolean {
     if (!row.data) return false;
+    // Held, though readable only after the rotation.
+    if (isLegacySecret(row.data)) return true;
     const spec = CREDENTIAL_KIND_SPECS[row.kind];
     const stored = this.open(row);
     // Free-form credentials declare no fields; any value counts.
@@ -185,11 +209,11 @@ export class CredentialService {
     );
     const stored = this.open(row);
     // Only non-secret fields are returned; secrets show as `hint`. A free-form credential
-    // declares none, so every value counts as secret and only its name is shown.
-    const data =
-      row.kind === 'custom'
-        ? Object.fromEntries(Object.keys(stored).map((name) => [name, '']))
-        : Object.fromEntries(Object.entries(stored).filter(([name]) => !secretFields.has(name)));
+    // (`headers`, `custom`) declares none, so every value counts as secret and only its name
+    // is shown.
+    const data = freeFormCredential(row.kind)
+      ? Object.fromEntries(Object.keys(stored).map((name) => [name, '']))
+      : Object.fromEntries(Object.entries(stored).filter(([name]) => !secretFields.has(name)));
     return {
       id: row.id,
       name: row.name,
@@ -204,18 +228,19 @@ export class CredentialService {
     };
   }
 
-  private seal(data: Record<string, string>): string {
-    return encryptSecret(JSON.stringify(data), this.secret());
+  private seal(spaceId: string, id: string, data: Record<string, string>): string {
+    return encryptSecret(JSON.stringify(data), this.key(), credentialContext(spaceId, id));
   }
 
   private open(row: CredentialRow): Record<string, string> {
     if (!row.data) return {};
-    const parsed: unknown = JSON.parse(decryptSecret(row.data, this.secret()));
+    const plain = decryptSecret(row.data, this.key(), credentialContext(row.spaceId, row.id));
+    const parsed: unknown = JSON.parse(plain);
     return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
   }
 
-  private secret(): string {
-    return this.manablox.config.auth.secret ?? '';
+  private key(): string {
+    return this.manablox.config.secrets.key ?? '';
   }
 
   private hintOf(kind: CredentialKind, data: Record<string, string>): string | null {
@@ -264,10 +289,24 @@ export class CredentialService {
     }
     // Free-form credentials keep the names given: a value sent empty is the stored one, since
     // the admin is shown names only; a name left out is dropped.
-    if (input.kind === 'custom') {
+    if (freeFormCredential(input.kind)) {
       for (const [key, value] of Object.entries(input.data)) {
         const kept = value || stored[key];
         if (kept) data[key] = kept;
+      }
+    }
+    if (input.kind === 'headers') {
+      for (const header of Object.keys(data)) {
+        if (!HEADER_NAME.test(header)) {
+          problems.push({
+            key: 'credential.header.invalid',
+            path: ['data', header],
+            params: { name: header },
+          });
+        }
+      }
+      if (requireFields && Object.keys(data).length === 0) {
+        problems.push({ key: 'credential.headers.required', path: ['data'] });
       }
     }
 

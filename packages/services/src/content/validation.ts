@@ -9,7 +9,6 @@ import {
   fieldDefaultValue,
   fieldIsEmpty,
   fieldItems,
-  fieldSearchText,
   fieldSubFields,
   fieldSupportsUnique,
   itemsContentType,
@@ -18,6 +17,7 @@ import {
   validateFieldValue,
 } from '@manablox/core';
 import { keepStoredBlockData } from '../block-extensions.js';
+import { searchTextOf } from './search-text.js';
 import type { Actor, ContentHookContext, ContentSaveInput } from './types.js';
 
 /** Deeper nesting is a client bug. */
@@ -64,7 +64,7 @@ export async function initFields(
 }
 
 /**
- * Validates everything, recursing into blocks and building search text. Mutates `input.slug`.
+ * Validates everything, recursing into blocks, then derives the search text. Mutates `input.slug`.
  * With `hookContext`, `field:beforeValidate` runs on every field first; `blockExtensions`
  * checks block `ext` entries. Entries of other plugins come from `stored`, by block id.
  */
@@ -79,7 +79,6 @@ export async function validateContent(
   stored?: Record<string, unknown>,
 ): Promise<{ fields: Record<string, unknown>; searchText: string }> {
   const collector = new ValidationCollector();
-  const searchParts: string[] = [];
 
   if (!input.title || input.title.trim().length === 0) {
     collector.add('content.title.required', ['title']);
@@ -98,7 +97,6 @@ export async function validateContent(
     contentType,
     values,
     collector,
-    searchParts,
     { contentType, locale: input.locale ?? 'en', spaceId: input.spaceId, blockExtensions },
     [],
     actor,
@@ -108,7 +106,7 @@ export async function validateContent(
   collector.throwIfAny('content.validation.failed');
   return {
     fields: keepStoredBlockData(fields, stored, blockExtensions ?? new Map()),
-    searchText: searchParts.join(' ').slice(0, 100_000),
+    searchText: searchTextOf(registry, contentType, fields),
   };
 }
 
@@ -133,7 +131,6 @@ async function validateFieldMap(
   contentType: ContentTypeDefinition,
   values: Record<string, unknown>,
   collector: ValidationCollector,
-  searchParts: string[],
   context: FieldContext,
   path: (string | number)[],
   actor: Actor | null,
@@ -197,9 +194,6 @@ async function validateFieldMap(
       }
     }
 
-    const text = fieldSearchText(fieldType, result.value, field.settings);
-    if (text) searchParts.push(text);
-
     // Blocks are `kind: 'block'` content types and validate the same way.
     if (fieldType.nested) {
       const blocks = fieldBlocks(fieldType, result.value, field.settings);
@@ -209,7 +203,6 @@ async function validateFieldMap(
             registry,
             block,
             collector,
-            searchParts,
             context,
             [...path, field.name, index],
             actor,
@@ -238,7 +231,6 @@ async function validateFieldMap(
             itemType,
             item.fields,
             collector,
-            searchParts,
             { ...context, contentType: itemType },
             [...path, field.name, index],
             actor,
@@ -261,7 +253,6 @@ async function validateBlock(
   registry: ContentTypeRegistry,
   block: BlockValue,
   collector: ValidationCollector,
-  searchParts: string[],
   context: FieldContext,
   path: (string | number)[],
   actor: Actor | null,
@@ -283,7 +274,6 @@ async function validateBlock(
     blockType,
     block.fields,
     collector,
-    searchParts,
     { ...context, contentType: blockType },
     path,
     actor,

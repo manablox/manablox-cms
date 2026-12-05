@@ -212,6 +212,18 @@ const edgeEnds = computed(() => {
         :error="nodeErrors(['credentialId'])"
         @update:model-value="patchAction({ credentialId: $event })"
       />
+      <CredentialPicker
+        v-if="meta?.signing"
+        :model-value="node.signingCredentialId"
+        :kinds="['signing']"
+        :space-id="spaceId"
+        label="Signing secret"
+        hint="Signs the body as x-manablox-signature, the way a webhook is signed."
+        optional
+        :read-only="readOnly"
+        :error="nodeErrors(['signingCredentialId'])"
+        @update:model-value="patchAction({ signingCredentialId: $event })"
+      />
     </template>
 
     <RuleList

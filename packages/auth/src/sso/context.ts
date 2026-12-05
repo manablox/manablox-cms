@@ -13,10 +13,15 @@ export interface SsoAuthContext {
 export interface SsoContext {
   manablox: Manablox;
   repos: Repositories;
-  /** Encrypts client secrets and SP keys at rest. */
+  /** `secrets.key`: encrypts client secrets and SP keys at rest. */
   secret: string;
   /** better-auth's context; throws until `SsoService.bind` ran. */
   auth(): Promise<SsoAuthContext>;
+}
+
+/** What a provider's sealed value is bound to: decrypted for another provider it fails. */
+export function ssoSecretContext(providerId: string, field: 'clientSecret' | 'privateKey'): string {
+  return `sso_providers:${providerId}:${field}`;
 }
 
 export const invalid = (details: ErrorDetail[]) =>

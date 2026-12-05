@@ -370,7 +370,7 @@ describe('space transfer', () => {
     expect(vocabulary.every((tag) => tag.spaceId === result.spaceId)).toBe(true);
 
     const imported = copy.contents?.find((c) => c.title === 'Parent');
-    const byGroup = await ctx.tags.ofContent([imported?.localizationId as string]);
+    const byGroup = await ctx.tags.ofContent(result.spaceId, [imported?.localizationId as string]);
     expect(byGroup.get(imported?.localizationId as string)?.map((tag) => tag.name)).toEqual([
       'Long Read',
       'Travel',

@@ -177,7 +177,7 @@ export const contentRouter = {
       });
       if (!row) return null;
       // Tags belong to the localization group, so every translation reads the same ones.
-      const byGroup = await context.tags.ofContent([row.localizationId]);
+      const byGroup = await context.tags.ofContent(input.spaceId, [row.localizationId]);
       return { ...row, tags: byGroup.get(row.localizationId) ?? [] };
     }),
 

@@ -13,6 +13,7 @@ import {
   mailConfigFromEnv,
   mediaConfigFromEnv,
   requireEnv,
+  secretsConfigFromEnv,
   storageConfigFromEnv,
 } from '@manablox/core';
 import { plugins } from './plugins.js';
@@ -52,6 +53,8 @@ export const config = defineConfig({
   },
 
   auth: {
+    // Signs sessions. Outside production `SECRETS_KEY` and `MEDIA_SIGNING_SECRET` default to
+    // keys derived from it; production sets each itself.
     secret: requireEnv('AUTH_SECRET'),
     // The first account's sign-up; without it the first start logs a setup link.
     ...(setupToken ? { setupToken } : {}),
@@ -59,6 +62,9 @@ export const config = defineConfig({
     trustedOrigins: browserOrigins,
     emailAndPassword: true,
   },
+
+  // Encrypts credentials, SSO keys and AI keys at rest.
+  secrets: secretsConfigFromEnv(),
 
   storage: storageConfigFromEnv(),
 

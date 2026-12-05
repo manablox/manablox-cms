@@ -1,4 +1,5 @@
 import {
+  authConfigFromEnv,
   cacheConfigFromEnv,
   databaseConfigFromEnv,
   defineConfig,
@@ -9,7 +10,6 @@ import {
   envString,
   loggingConfigFromEnv,
   mediaConfigFromEnv,
-  requireEnv,
   storageConfigFromEnv,
 } from '@manablox/core';
 import { websitePlugin } from '@manablox/plugin-website';
@@ -26,6 +26,7 @@ import { contentTypes, plugins } from './content-model.ts';
 const cacheTtl = envOptionalNumber('SITE_CACHE_TTL');
 const formsApiUrl = envOptional('SITE_FORMS_API_URL');
 const formsSecret = envOptional('SITE_FORMS_SECRET');
+const siteSecret = envOptional('SITE_SECRET');
 const publicUrl = envString('PUBLIC_URL', '__ADMIN_URL__');
 
 export default defineConfig({
@@ -45,8 +46,9 @@ export default defineConfig({
     rateLimit: envOptional('RATE_LIMIT') === 'off' ? false : { window: 60_000, max: 1200 },
   },
 
-  // Verifies share links and signs media URLs; must match the management instance.
-  auth: { secret: requireEnv('AUTH_SECRET') },
+  // No auth surface is mounted. SITE_SECRET and MEDIA_SIGNING_SECRET must match the
+  // management instance; outside production both derive them from AUTH_SECRET.
+  auth: authConfigFromEnv(),
 
   storage: storageConfigFromEnv(),
 
@@ -62,6 +64,8 @@ export default defineConfig({
     websitePlugin({
       // The admin, the only page allowed to frame the design canvas.
       editorOrigin: envList('SITE_EDITOR_ORIGIN', [publicUrl]),
+      // Checks share links and signs the password cookies and form tokens.
+      ...(siteSecret ? { siteSecret } : {}),
       ...(cacheTtl !== undefined ? { cacheTtl } : {}),
       // Form submissions, forwarded to the management API; forms are off without both.
       ...(formsApiUrl && formsSecret ? { forms: { apiUrl: formsApiUrl, secret: formsSecret } } : {}),

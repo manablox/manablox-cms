@@ -65,6 +65,9 @@ drop_db() { psql_server -c "drop database if exists $1 with (force)" >/dev/null;
 # Environment every process shares.
 common_env() {
   export AUTH_SECRET=perf-auth-secret-0123456789abcdef0123456789
+  export SECRETS_KEY=perf-secrets-key-0123456789abcdef0123456789
+  export MEDIA_SIGNING_SECRET=perf-media-secret-0123456789abcdef0123456789
+  export SITE_SECRET=perf-site-secret-0123456789abcdef0123456789
   export STORAGE_DRIVER=local STORAGE_LOCAL_PATH="$SCRATCH/uploads" MEDIA_CACHE_PATH="$SCRATCH/media-cache"
   export FILE_MAX_SIZE_MB="${FILE_MAX_SIZE_MB:-400}"
   export MAIL_DRIVER=none LOG_LEVEL="${LOG_LEVEL:-warn}" RATE_LIMIT=off

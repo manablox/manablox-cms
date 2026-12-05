@@ -31,7 +31,13 @@ function sitePortOf(values: CliValues): number | undefined {
 const siteUrl = (byDomain: boolean, sitePort: number) =>
   byDomain ? '' : `http://localhost:${sitePort}`;
 
-const SITE_CONFIG = `import { defineConfig, envNumber, requireEnv } from '@manablox/core';
+const SITE_CONFIG = `import {
+  authConfigFromEnv,
+  defineConfig,
+  envNumber,
+  envOptional,
+  requireEnv,
+} from '@manablox/core';
 import { websitePlugin } from '@manablox/plugin-website';
 import { plugins } from './content-model.ts';
 
@@ -42,8 +48,8 @@ export default defineConfig({
   database: { url: requireEnv('PUBLIC_DATABASE_URL') },
 {{/if}}
   server: { port: envNumber('SITE_PORT', __SITE_PORT__), mode: 'website' },
-  auth: { secret: requireEnv('AUTH_SECRET') },
-  plugins: [...plugins, websitePlugin()],
+  auth: authConfigFromEnv(),
+  plugins: [...plugins, websitePlugin({ siteSecret: envOptional('SITE_SECRET') })],
 });
 `;
 
@@ -64,6 +70,8 @@ const COMPOSE_SERVICE = `  site:
 {{/if}}
       SITE_PORT: '3200'
       SITE_FORMS_SECRET: \${SITE_FORMS_SECRET:-}
+      SITE_SECRET: \${SITE_SECRET:?set SITE_SECRET}
+      MEDIA_SIGNING_SECRET: \${MEDIA_SIGNING_SECRET:?set MEDIA_SIGNING_SECRET}
 {{#if sqlite}}
     volumes:
       - database:/data/db
@@ -84,6 +92,7 @@ SITE_URL=__SITE_URL__
 SITE_FORMS_API_URL=__ADMIN_URL__
 {{/if}}
 SITE_FORMS_SECRET=__SITE_FORMS_SECRET__
+SITE_SECRET=__SITE_SECRET__
 `;
 
 export default defineCliContribution({
@@ -200,7 +209,7 @@ export default defineCliContribution({
         __SITE_PORT__: String(sitePort),
         __SITE_URL__: siteUrl(instance.byDomain, sitePort),
       },
-      secrets: ['__SITE_FORMS_SECRET__'],
+      secrets: ['__SITE_FORMS_SECRET__', '__SITE_SECRET__'],
       processes: [{ name: 'site', port: 3200, readOnly: true, label: 'the site process' }],
       dependencies: { '@manablox/plugin-website': instance.manabloxVersion },
       slots: {

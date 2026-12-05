@@ -39,12 +39,14 @@ export class SiteDesignService {
   constructor(
     private readonly manablox: Manablox,
     repos: Repositories,
+    /** Signs share links; `null` turns them off. */
+    private readonly siteSecret: string | null = null,
   ) {
     this.ctx = { manablox, repos, audit: designAuditor(repos) };
   }
 
   using(repos: Repositories): SiteDesignService {
-    return new SiteDesignService(this.manablox, repos);
+    return new SiteDesignService(this.manablox, repos, this.siteSecret);
   }
 
   /** Every design the space has or implies, with its status. */
@@ -146,6 +148,6 @@ export class SiteDesignService {
     scope: string | ResolvedScope,
     input: { contentId?: string | null | undefined; expiresInSeconds?: number | undefined },
   ): Promise<{ token: string; expiresAt: Date }> {
-    return createShareLink(this.ctx, scope, input);
+    return createShareLink(this.ctx, this.siteSecret, scope, input);
   }
 }

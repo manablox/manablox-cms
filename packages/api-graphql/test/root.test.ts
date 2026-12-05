@@ -131,3 +131,53 @@ describe('pinned space', () => {
     expect(ctx.calls.map((call) => call.spaceId)).toEqual([CTX_SPACE]);
   });
 });
+
+describe('SEC-M5 contentsPage', () => {
+  /** What `reader.list` was told about counting, once per call. */
+  const counted = async (source: string) => {
+    const counts: unknown[] = [];
+    const reader = {
+      list: async (_space: string, _args: unknown, options?: { count?: boolean }) => {
+        counts.push(options?.count);
+        return { items: [], total: 3, limit: 25, offset: 0 };
+      },
+    };
+    const result = await run(open, source, {
+      spaceId: CTX_SPACE,
+      anySpace: false,
+      reader,
+    } as unknown as GraphQLContext);
+    expect(result.errors).toBeUndefined();
+    return counts;
+  };
+
+  it('counts the total only when the query selects it', async () => {
+    expect(await counted('{ contentsPage { limit items { id } } }')).toEqual([false]);
+    expect(await counted('{ contentsPage { total } }')).toEqual([true]);
+    expect(await counted('{ contentsPage { ... on ContentPage { all: total } } }')).toEqual([true]);
+    expect(
+      await counted('{ contentsPage { ...Pager } } fragment Pager on ContentPage { total }'),
+    ).toEqual([true]);
+  });
+});
+
+describe('SEC-M5 children', () => {
+  it('hands the limit to the reader, 25 unless the query names one', async () => {
+    const limits: unknown[] = [];
+    const page = manablox.contentTypes.getByName('page');
+    const reader = {
+      get: async (id: string) => ({ id, typeId: page.id, fields: {} }),
+      children: async (_id: string, limit: unknown) => {
+        limits.push(limit);
+        return [];
+      },
+    };
+    const result = await run(
+      open,
+      '{ content(id: "p1") { ... on Page { few: children(limit: 3) { id } all: children { id } } } }',
+      { spaceId: CTX_SPACE, anySpace: false, reader } as unknown as GraphQLContext,
+    );
+    expect(result.errors).toBeUndefined();
+    expect(limits).toEqual([3, 25]);
+  });
+});

@@ -1,12 +1,12 @@
 import type { Principal } from '@manablox/auth';
-import type { RealtimeEvent } from '@manablox/core';
+import { type AuditTargetKind, type RealtimeEvent, setPluginPermissions } from '@manablox/core';
 import { ids } from '@manablox/core/testing';
 import { RealtimeService } from '@manablox/services';
 import { Hono } from 'hono';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { Runtime } from '../src/bootstrap.js';
-import { canHear, realtimeRoutes } from '../src/routes/realtime.js';
+import { asHeardBy, canHear, realtimeRoutes } from '../src/routes/realtime.js';
 import { initialised, stubRuntime } from './helpers/runtime.js';
 
 const event = (over: Partial<RealtimeEvent> = {}): RealtimeEvent => ({
@@ -18,6 +18,7 @@ const event = (over: Partial<RealtimeEvent> = {}): RealtimeEvent => ({
   targetKind: 'content',
   targetId: 'c1',
   targetLabel: 'Home',
+  typeId: 'page',
   actor: { kind: 'user', id: 'u-alice', label: 'alice@example.com' },
   clientId: 'tab-1',
   ...over,
@@ -57,6 +58,76 @@ describe('canHear', () => {
   });
 });
 
+/** A member with a custom role: documents of `page` only, nothing about people. */
+const narrow: Principal = {
+  userId: 'u-carol',
+  email: 'carol@example.com',
+  role: 'editor',
+  spaces: { [ids.space]: 'pages-only' },
+  permissions: { [ids.space]: ['space:read', 'contentType:read', 'content:read:page'] },
+};
+const viewer: Principal = { ...narrow, spaces: { [ids.space]: 'viewer' }, permissions: {} };
+
+describe('SEC-M16 what a member hears', () => {
+  beforeAll(() => {
+    setPluginPermissions('demo', {
+      label: 'Demo',
+      description: '',
+      permissions: [{ key: 'demo:read', label: 'See demos', roles: ['viewer'] }],
+    });
+  });
+  afterAll(() => {
+    setPluginPermissions('demo', { label: 'Demo', description: '', permissions: [] });
+  });
+
+  it('documents only of types it may read', () => {
+    expect(canHear(narrow, event())).toBe(true);
+    expect(canHear(narrow, event({ typeId: 'secret_report' }))).toBe(false);
+    // Without a type only a grant on every type will do.
+    expect(canHear(narrow, event({ typeId: null }))).toBe(false);
+    expect(canHear(viewer, event({ typeId: null }))).toBe(true);
+  });
+
+  it('other changes only with the permission that reads them', () => {
+    const heard = (principal: Principal, targetKind: AuditTargetKind, targetId = 'x') =>
+      canHear(principal, event({ targetKind, targetId, typeId: null }));
+    for (const kind of ['asset', 'menu', 'credential', 'member', 'invitation', 'audit'] as const) {
+      expect(heard(narrow, kind), kind).toBe(false);
+    }
+    for (const kind of ['asset', 'menu', 'member', 'invitation'] as const) {
+      expect(heard(viewer, kind), kind).toBe(true);
+    }
+    for (const kind of ['credential', 'audit', 'control'] as const) {
+      expect(heard(viewer, kind), kind).toBe(false);
+    }
+    // What the admin needs to stay current: the space, its types and roles, its own membership.
+    for (const kind of ['space', 'contentType', 'role'] as const)
+      expect(heard(narrow, kind), kind).toBe(true);
+    expect(heard(narrow, 'member', 'u-carol')).toBe(true);
+  });
+
+  it("a plugin's changes with the plugin's read permission, else with audit:read", () => {
+    const plugin = (targetKind: AuditTargetKind) => event({ targetKind, typeId: null });
+    expect(canHear(viewer, plugin('demo.widget'))).toBe(true);
+    expect(canHear(narrow, plugin('demo.widget'))).toBe(false);
+    expect(canHear(viewer, plugin('unknown.widget'))).toBe(false);
+    expect(canHear(superadmin, plugin('unknown.widget'))).toBe(true);
+  });
+
+  it('who acted only with user:read, unless it was the listener', () => {
+    expect(asHeardBy(viewer, event()).actor).toEqual(event().actor);
+    expect(asHeardBy(narrow, event()).actor).toEqual({ kind: 'user', id: null, label: '' });
+    const own = event({ actor: { kind: 'user', id: 'u-carol', label: 'carol@example.com' } });
+    expect(asHeardBy(narrow, own).actor).toEqual(own.actor);
+    const job = event({ actor: { kind: 'system', id: null, label: 'job:maintenance' } });
+    expect(asHeardBy(narrow, job).actor).toEqual(job.actor);
+    // About the listener's own account, from outside any space.
+    const account = event({ spaceId: null, targetKind: 'user', targetId: 'u-carol' });
+    expect(asHeardBy(narrow, account).actor.label).toBe('');
+    expect(asHeardBy(superadmin, account).actor).toEqual(account.actor);
+  });
+});
+
 /** A stub runtime whose session resolves to `principal`, or to nobody. */
 async function build(principal: Principal | null) {
   const { runtime, manablox } = stubRuntime();
@@ -69,7 +140,12 @@ async function build(principal: Principal | null) {
     ...(runtime.repos.users as unknown as Record<string, unknown>),
     findPrincipal: async () =>
       principal
-        ? { role: principal.role, banned: false, spaces: principal.spaces, permissions: {} }
+        ? {
+            role: principal.role,
+            banned: false,
+            spaces: principal.spaces,
+            permissions: principal.permissions ?? {},
+          }
         : null,
   };
   await initialised(runtime as Runtime);
@@ -130,6 +206,25 @@ describe('GET /realtime/events', () => {
     expect((JSON.parse(data[1] as string) as RealtimeEvent).id).toBe('mine');
   });
 
+  it('SEC-M16 streams only what the caller may read, without who acted', async () => {
+    const { app, realtime } = await build(narrow);
+    const controller = new AbortController();
+    const res = await app.request('http://admin.test/realtime/events', {
+      signal: controller.signal,
+    });
+    const data = await readEvents(res, 2, () => {
+      realtime.publish(event({ id: 'report', typeId: 'secret_report' }));
+      realtime.publish(event({ id: 'credential', targetKind: 'credential', typeId: null }));
+      realtime.publish(event({ id: 'page' }));
+    });
+    controller.abort();
+
+    const heard = JSON.parse(data[1] as string) as RealtimeEvent;
+    expect(heard.id).toBe('page');
+    expect(heard.actor).toEqual({ kind: 'user', id: null, label: '' });
+    expect(data.join('\n')).not.toContain('alice@example.com');
+  });
+
   it("hands a notification to its recipient's stream and to nobody else's", async () => {
     const { app, realtime } = await build(editor);
     const controller = new AbortController();
@@ -186,6 +281,10 @@ describe('a stream whose session goes away', () => {
           : null;
       },
     };
+    // A key resolves while `current` holds, as `ApiKeyService.resolve` does until revoked.
+    (runtime as { apiKeys: unknown }).apiKeys = {
+      resolve: async () => (current ? { ...current, viaApiKey: true } : null),
+    };
     await initialised(runtime as Runtime);
 
     const app = new Hono();
@@ -218,6 +317,32 @@ describe('a stream whose session goes away', () => {
     }
     expect(text).toContain('event: ping');
 
+    revoke();
+    while (!text.includes('event: expired')) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+    }
+    expect(text).toContain('event: expired');
+    controller.abort();
+  });
+
+  it('SEC-M3 closes the stream once its API key is revoked', async () => {
+    const { app, revoke } = await buildRevocable(editor);
+    const controller = new AbortController();
+    const res = await app.request('http://admin.test/realtime/events', {
+      headers: { 'x-api-key': 'mbx_000000000000_streamed' },
+      signal: controller.signal,
+    });
+    expect(res.status).toBe(200);
+    const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+    const decoder = new TextDecoder();
+    let text = '';
+    while (!text.includes('event: ping')) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+    }
     revoke();
     while (!text.includes('event: expired')) {
       const { value, done } = await reader.read();

@@ -1,5 +1,5 @@
 import { type PublicContext, serializeContents } from '@manablox/api-public';
-import type { FeatureKey } from '@manablox/core';
+import { type FeatureKey, ManabloxError } from '@manablox/core';
 import type { Manablox } from '@manablox/core/node';
 import type { Runtime } from '@manablox/server';
 import type { Context } from 'hono';
@@ -13,7 +13,7 @@ import {
   sharedWith,
 } from '../services/site/context.js';
 import { SiteLoader } from '../services/site/loader.js';
-import type { WebsiteConfig } from '../services/site/options.js';
+import { type WebsiteConfig, websiteSiteSecret } from '../services/site/options.js';
 import { type SiteSharePayload, verifySiteShare } from '../share.js';
 import { editorOrigins } from './site-headers.js';
 import { hostOf } from './site-http.js';
@@ -36,7 +36,7 @@ export const SITE_SHARE_COOKIE = 'mb_site_share';
 export interface SiteSurfaceContext {
   runtime: Runtime;
   manablox: Manablox;
-  /** Signs and verifies share links, access cookies and form tokens. */
+  /** `siteSecret`: verifies share links, signs and verifies access cookies and form tokens. */
   secret: string;
   loader: SiteLoader;
   config: WebsiteConfig;
@@ -62,10 +62,13 @@ export function createSiteSurfaceContext(
   renderer: SiteRenderer,
 ): SiteSurfaceContext {
   const { manablox } = runtime;
+  const secret = websiteSiteSecret(config, manablox.config.auth.secret);
+  // Refused at the start: password-protected sites and forms need it.
+  if (!secret) throw ManabloxError.unavailable('plugins.website.siteSecretMissing');
   return {
     runtime,
     manablox,
-    secret: manablox.config.auth.secret,
+    secret,
     loader: siteLoader(runtime, domains),
     config,
     renderer,

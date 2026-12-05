@@ -15,6 +15,8 @@ export { file } from './files.js';
 
 const secrets = {
   authSecret: 'AUTH',
+  secretsKey: 'SECRETSKEY',
+  mediaSigningSecret: 'MEDIAKEY',
   setupToken: 'SETUP',
   postgresPassword: 'PGPW',
   databaseOwnerPassword: 'OWNERPW',

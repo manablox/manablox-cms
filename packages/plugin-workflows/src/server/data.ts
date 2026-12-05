@@ -10,6 +10,7 @@ import {
   workflowRepos,
 } from './db/index.js';
 import { workflowKeys } from './keys.js';
+import { movePlaintext, pendingPlaintext } from './plaintext-secrets.js';
 import {
   type ExportedCalledWorkflow,
   type ExportedWorkflow,
@@ -232,6 +233,11 @@ export const workflowsData = defineDataProvider<WorkflowEnvironmentRow, Exported
         .workflows.importSpace(repos, spaceId, entries, carried);
       notes.push(...result.notes);
     },
+  },
+  // SEC-M20: secrets HTTP nodes kept in their settings, moved into credentials.
+  sealed: {
+    pending: ({ repos }) => pendingPlaintext(repos),
+    rotate: ({ manablox, repos }) => movePlaintext(manablox, repos),
   },
   retention: [
     {

@@ -218,7 +218,7 @@ describe('website CLI: templates', () => {
       __SITE_PORT__: '3300',
       __SITE_URL__: 'http://localhost:3300',
     });
-    expect(parts?.secrets).toEqual(['__SITE_FORMS_SECRET__']);
+    expect(parts?.secrets).toEqual(['__SITE_FORMS_SECRET__', '__SITE_SECRET__']);
     expect(parts?.processes).toEqual([
       { name: 'site', port: 3200, readOnly: true, label: 'the site process' },
     ]);

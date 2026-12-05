@@ -11,7 +11,7 @@ import {
 } from '@manablox/db';
 import { retentionCutoff } from '../retention.js';
 import type { ContentCore } from './core.js';
-import { applyReadPermissions } from './permissions.js';
+import { applyReadPermissions, assertReadableFilters } from './permissions.js';
 import { type ReadScope, runBeforeList, runReadHooks } from './read-hooks.js';
 import type { Actor } from './types.js';
 
@@ -116,6 +116,7 @@ export class ContentReads {
   ) {
     const published = options.published ?? false;
     const actor = options.actor ?? null;
+    assertReadableFilters(this.core.registry, filter, actor);
     const scope: ReadScope = {
       actor,
       spaceId: filter.spaceId ?? null,

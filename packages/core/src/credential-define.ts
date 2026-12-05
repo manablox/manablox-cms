@@ -4,7 +4,7 @@
  */
 
 import type { SpaceTarget } from './code-resource.js';
-import { CREDENTIAL_KIND_SPECS, type CredentialKind } from './credentials.js';
+import { CREDENTIAL_KIND_SPECS, type CredentialKind, freeFormCredential } from './credentials.js';
 import { ManabloxError } from './errors.js';
 import { isMachineName } from './ids.js';
 import { humanise } from './names.js';
@@ -44,8 +44,8 @@ export function defineCredential(input: CredentialDefinitionInput): CredentialDe
     throw ManabloxError.badRequest('credential.kind.unknown', { kind: input.kind });
   }
 
-  // `custom` is free-form; other kinds reject unknown fields early.
-  if (input.values && input.kind !== 'custom') {
+  // `headers` and `custom` are free-form; other kinds reject unknown fields early.
+  if (input.values && !freeFormCredential(input.kind)) {
     const known = new Set(spec.fields.map((field) => field.name));
     for (const name of Object.keys(input.values)) {
       if (!known.has(name)) {

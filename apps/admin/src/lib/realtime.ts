@@ -100,7 +100,8 @@ function collect(plan: Plan, event: RealtimeEvent, me: string | null): void {
       if (event.targetId)
         plan.changedElsewhere.push({
           id: event.targetId,
-          by: event.actor.label,
+          // Empty where this account may not see the space's members.
+          by: event.actor.label || 'Someone',
           action: event.action,
         });
       break;

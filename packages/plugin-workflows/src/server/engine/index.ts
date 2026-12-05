@@ -19,7 +19,7 @@ import type {
 import type { ActiveWorkflowRun, WorkflowRow, WorkflowRunRow } from '../db/index.js';
 import { workflowRepos } from '../db/index.js';
 import { workflowKeys } from '../keys.js';
-import type { WorkflowContentWrites, WorkflowLimits } from '../ports.js';
+import type { WorkflowApprovals, WorkflowContentWrites, WorkflowLimits } from '../ports.js';
 import { builtinRegistry, type WorkflowRegistry } from '../registry.js';
 import { RunLifecycle, type WorkflowRef } from '../run-lifecycle.js';
 import * as aborts from './abort.js';
@@ -41,6 +41,8 @@ export interface WorkflowEngineOptions {
   pusher?: Pusher | null | undefined;
   /** Without it `content.*` actions fail. */
   content?: WorkflowContentWrites | null | undefined;
+  /** Without it `content.*` actions fail where they would ask for review. */
+  approvals?: WorkflowApprovals | null | undefined;
   /** Actions and trigger kinds of every plugin; the built-in ones alone by default. */
   registry?: WorkflowRegistry | undefined;
   /** How long runs may take and how much a crawl reads; see `WorkflowLimits`. */
@@ -92,6 +94,7 @@ export class WorkflowEngine {
         mailer: options.mailer ?? null,
         pusher: options.pusher ?? null,
         content: options.content ?? null,
+        approvals: options.approvals ?? null,
         limits,
       },
       registry: options.registry ?? builtinRegistry(),

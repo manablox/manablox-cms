@@ -79,9 +79,9 @@ export class TagService {
     return this.repos.tags.listBySpaceWithCounts(spaceId, search);
   }
 
-  /** Tags per localization group, for a listing or an editor. */
-  ofContent(localizationIds: string[]): Promise<Map<string, TagRow[]>> {
-    return this.repos.tags.listByLocalizations(localizationIds);
+  /** Tags per localization group in the space, for a listing or an editor. */
+  ofContent(spaceId: string, localizationIds: string[]): Promise<Map<string, TagRow[]>> {
+    return this.repos.tags.listByLocalizations(localizationIds, spaceId);
   }
 
   /** Tags per asset; `spaceId` narrows them to one space's vocabulary. */
@@ -179,7 +179,7 @@ export class TagService {
   ): Promise<TagRow[]> {
     const spaceId = scopeSpaceId(scope);
     const unchanged = await this.unchangedWhileOff(spaceId, names, async () =>
-      (await this.ofContent([localizationId])).get(localizationId),
+      (await this.ofContent(spaceId, [localizationId])).get(localizationId),
     );
     if (unchanged) return unchanged;
     return this.atomic(async (tags) => {
@@ -240,8 +240,8 @@ export class TagService {
   }
 
   /** Drops deleted documents' tags once their last translation is gone. */
-  async forgetContent(localizationIds: readonly string[]): Promise<void> {
-    await this.repos.tags.deleteByLocalizations(localizationIds);
+  async forgetContent(spaceId: string, localizationIds: readonly string[]): Promise<void> {
+    await this.repos.tags.deleteByLocalizations(spaceId, localizationIds);
   }
 
   /** `content_tags` keys a localization group, which no foreign key covers; runs in the delete's transaction. */
@@ -252,7 +252,7 @@ export class TagService {
       const scope = first ? { spaceId, environmentId: first.environmentId } : spaceId;
       const left = await repos.content.listExistingLocalizationIds(scope, localizationIds);
       const gone = [...new Set(localizationIds)].filter((id) => !left.has(id));
-      if (gone.length) await this.using(repos).forgetContent(gone);
+      if (gone.length) await this.using(repos).forgetContent(spaceId, gone);
     });
   }
 

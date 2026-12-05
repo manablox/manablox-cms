@@ -93,11 +93,16 @@ function validateAction(
   registry: WorkflowRegistry,
   at: At,
   add: Add,
-): Pick<WorkflowActionNode, 'action' | 'config' | 'credentialId'> {
+): Pick<WorkflowActionNode, 'action' | 'config' | 'credentialId' | 'signingCredentialId'> {
   const action = registry.actions.tryGet(node.action);
   if (!action) {
     add('plugins.workflows.action.unknown', at('action'), { type: node.action });
-    return { action: node.action, config: node.config ?? {}, credentialId: null };
+    return {
+      action: node.action,
+      config: node.config ?? {},
+      credentialId: null,
+      signingCredentialId: null,
+    };
   }
 
   const credentialId = node.credentialId || null;
@@ -111,13 +116,32 @@ function validateAction(
     add('plugins.workflows.action.credentialRequired', at('credentialId'), { action: action.type });
   }
 
+  const signingCredentialId = node.signingCredentialId || null;
+  if (signingCredentialId) {
+    const kind = env.credentialKind(signingCredentialId);
+    if (!action.signing) {
+      add('plugins.workflows.action.signingUnsupported', at('signingCredentialId'), {
+        action: action.type,
+      });
+    } else if (!kind) {
+      add('credential.notFound', at('signingCredentialId'), { id: signingCredentialId });
+    } else if (kind !== 'signing') {
+      add('plugins.workflows.action.credentialKind', at('signingCredentialId'), { kind });
+    }
+  }
+
   // The action's own validation, through the same collector.
   const config = { ...action.defaults(), ...(node.config ?? {}) };
   const checked = action.validate
     ? action.validate(config, (...rest) => at('config', ...rest), add)
     : config;
 
-  return { action: action.type, config: checked as Record<string, unknown>, credentialId };
+  return {
+    action: action.type,
+    config: checked as Record<string, unknown>,
+    credentialId,
+    signingCredentialId,
+  };
 }
 
 function validateCall(

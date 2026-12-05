@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { CREDENTIAL_KIND_SPECS, CREDENTIAL_KINDS } from '@manablox/core';
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import FormDialog from '../../../components/ui/FormDialog.vue';
 import FormField from '../../../components/ui/FormField.vue';
+import KeyValueList from '../../../components/ui/KeyValueList.vue';
 import Select from '../../../components/ui/Select.vue';
 import TextField from '../../../components/ui/TextField.vue';
 import { useDraftForm } from '../../../composables/useDraftForm';
@@ -47,6 +48,18 @@ const errorFor = form.fieldError;
 
 const spec = computed(() => CREDENTIAL_KIND_SPECS[draft.value?.kind ?? 'apiKey']);
 
+/**
+ * A `headers` credential's rows. Editing shows the stored names with empty values: a value
+ * left empty keeps what is stored, a row removed drops that header.
+ */
+const headerRows = ref<Array<{ name: string; value: string }>>(
+  props.credential?.kind === 'headers'
+    ? Object.keys(props.credential.data).map((name) => ({ name, value: '' }))
+    : [{ name: '', value: '' }],
+);
+/** Errors of the header rows, which have no input per stored name. */
+const headerErrors = computed(() => form.otherErrors((path) => path[0] !== 'data'));
+
 /** Errors of fields this dialog has no input for. */
 const otherErrors = computed(() =>
   form.otherErrors((path) => ['name', 'kind'].includes(String(path[0])) || path[0] === 'data'),
@@ -57,6 +70,7 @@ watch(
   () => draft.value?.kind,
   () => {
     if (!props.credential && draft.value) draft.value.data = {};
+    if (!props.credential) headerRows.value = [{ name: '', value: '' }];
   },
 );
 
@@ -69,7 +83,14 @@ function save() {
       name: current.name,
       kind: current.kind,
       provider: current.provider,
-      data: current.data,
+      data:
+        current.kind === 'headers'
+          ? Object.fromEntries(
+              headerRows.value
+                .filter((row) => row.name.trim())
+                .map((row) => [row.name.trim(), row.value]),
+            )
+          : current.data,
     };
     const saved = props.credential
       ? await actions.update({ ...input, id: props.credential.id })
@@ -108,6 +129,19 @@ function save() {
       :hint="field.hint"
       :error="errorFor(['data', field.name])"
     />
+
+    <fieldset v-if="draft.kind === 'headers'" class="space-y-1.5">
+      <legend class="mb-label">Headers</legend>
+      <KeyValueList
+        v-model="headerRows"
+        label="Header"
+        name-placeholder="X-Api-Key"
+        :value-placeholder="credential ? 'Unchanged' : 'value'"
+        :read-only="false"
+        secret
+      />
+      <p v-for="message in headerErrors" :key="message" class="mb-error">{{ message }}</p>
+    </fieldset>
 
     <p v-if="draft.kind === 'custom'" class="mb-callout text-xs">
       A free-form credential holds whatever a plugin's action asks for. Add its values on

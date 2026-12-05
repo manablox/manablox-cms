@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type ManabloxConfig, resolveConfig } from '../src/config.js';
 import { defineFieldType } from '../src/field-type.js';
 import { definePlugin } from '../src/plugin.js';
@@ -238,6 +238,11 @@ describe('plugin server modes', () => {
     );
     expect(restricted.server.csp.frameSrc).toEqual(['https://app.test', 'https://sites.test']);
   });
+
+  it('SEC-M2 caps request bodies at 5 MiB unless configured', () => {
+    expect(resolveConfig(base()).server.maxBodyBytes).toBe(5 * 1024 * 1024);
+    expect(resolveConfig(base({ server: { maxBodyBytes: 1000 } })).server.maxBodyBytes).toBe(1000);
+  });
 });
 
 describe('slugify', () => {
@@ -268,6 +273,67 @@ describe('validateConfig', () => {
         ]),
       }),
     );
+  });
+});
+
+describe('SEC-M9 secrets in production', () => {
+  const LONG = (name: string) => `${name}-0123456789abcdef0123456789abcdef`;
+  const problems = (config: ManabloxConfig): Array<{ key: string; path: unknown }> => {
+    try {
+      resolveConfig(config);
+    } catch (error) {
+      const { details = [] } = error as { details?: Array<{ key: string; path: unknown }> };
+      return details.filter((detail) => detail.key.toLowerCase().includes('secret'));
+    }
+    return [];
+  };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('needs no key beside the auth secret outside production', () => {
+    expect(problems(base())).toEqual([]);
+  });
+
+  it('wants every key itself, each long, no example and none twice', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    expect(problems(base({ auth: { secret: 'dev-secret-not-for-production' } }))).toEqual([
+      { key: 'config.secrets.keyMissing', path: ['secrets', 'key'] },
+      { key: 'config.media.signingSecretMissing', path: ['media', 'signingSecret'] },
+      expect.objectContaining({ key: 'config.secret.weak', path: ['auth', 'secret'] }),
+    ]);
+    expect(
+      problems(
+        base({
+          auth: { secret: LONG('auth') },
+          secrets: { key: 'short' },
+          media: { signingSecret: LONG('auth') },
+        }),
+      ),
+    ).toEqual([
+      expect.objectContaining({ key: 'config.secret.weak', path: ['secrets', 'key'] }),
+      expect.objectContaining({ key: 'config.secret.reused', path: ['media', 'signingSecret'] }),
+    ]);
+    expect(
+      problems(
+        base({
+          auth: { secret: LONG('auth') },
+          secrets: { key: LONG('secrets') },
+          media: { signingSecret: LONG('media') },
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it('lets a public instance run without the auth secret and the secrets key', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const { auth: _auth, ...rest } = base();
+    const publicConfig = { ...rest, server: { mode: 'public' as const } };
+    expect(problems({ ...publicConfig, media: { signingSecret: LONG('media') } })).toEqual([]);
+    expect(problems(publicConfig)).toEqual([
+      { key: 'config.media.signingSecretMissing', path: ['media', 'signingSecret'] },
+    ]);
   });
 });
 

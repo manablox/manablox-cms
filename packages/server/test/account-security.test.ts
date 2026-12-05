@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { MailTransport } from '@manablox/core';
 import { createTestDatabase, type TestDatabase } from '@manablox/db/testing';
 import { builtinFieldTypes } from '@manablox/fields';
+import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
@@ -199,6 +200,16 @@ afterAll(async () => {
   if (dir) await rm(dir, { recursive: true, force: true });
 });
 
+describe('SEC-M7 revoked sessions', () => {
+  it('end at the next request, not once a cached session cookie runs out', async () => {
+    const user = await account();
+    const jar = await signedIn(user.email);
+    expect((await rest(jar, 'users/me')).status).toBe(200);
+    await runtime.users.revokeSessions(user.id);
+    expect((await rest(jar, 'users/me')).status).toBe(401);
+  });
+});
+
 describe('two-factor authentication', () => {
   it('enrols with TOTP, then asks for a code at sign-in', async () => {
     const user = await account();
@@ -346,7 +357,10 @@ describe('email confirmation', () => {
   it('confirms a changed address before it applies', async () => {
     const user = await account();
     const jar = await signedIn(user.email);
-    const response = await rest(jar, 'users/updateProfile', { email: 'Moved@Security.test' });
+    const response = await rest(jar, 'users/updateProfile', {
+      email: 'Moved@Security.test',
+      currentPassword: PASSWORD,
+    });
     const body = await json(response);
     expect(body.email).toBe(user.email);
     expect(body.emailChange).toEqual({ status: 'sent', email: 'moved@security.test' });
@@ -399,6 +413,139 @@ describe('email confirmation', () => {
     expect(
       (await auth(new Jar(), 'sign-in/email', { email: user.email, password: PASSWORD })).status,
     ).toBe(200);
+  });
+});
+
+/** The token of the link to `path` in a mail. */
+const tokenIn = (mail: { text: string } | undefined, path: string) =>
+  new URL(linkIn(mail?.text ?? '', path)).searchParams.get('token') as string;
+
+/** Asks for `email` with the password; the confirmation link's token. */
+async function askToMove(jar: Jar, email: string): Promise<string> {
+  const before = sent.length;
+  const response = await rest(jar, 'users/updateProfile', { email, currentPassword: PASSWORD });
+  expect(response.status, JSON.stringify(await response.clone().json())).toBe(200);
+  return tokenIn(sent[before], '/verify-email');
+}
+
+describe('SEC-M8 changing the email address', () => {
+  it('needs the current password', async () => {
+    const user = await account();
+    const jar = await signedIn(user.email);
+    for (const proof of [{}, { currentPassword: 'not-the-password-1' }]) {
+      const refused = await rest(jar, 'users/updateProfile', {
+        name: 'Renamed',
+        email: 'taken-over@security.test',
+        ...proof,
+      });
+      expect(refused.status).toBe(422);
+      expect((await json(refused)).error).toMatchObject({
+        key: 'user.validation.failed',
+        details: [
+          expect.objectContaining({ key: 'user.password.incorrect', path: ['currentPassword'] }),
+        ],
+      });
+    }
+    expect(sent).toHaveLength(0);
+    expect(await runtime.repos.users.findById(user.id)).toMatchObject({
+      email: user.email,
+      name: user.name,
+    });
+    // A name alone needs nothing.
+    expect((await rest(jar, 'users/updateProfile', { name: 'Renamed' })).status).toBe(200);
+  });
+
+  it('needs a sign-in of the last minutes for an account without a password', async () => {
+    const user = await account();
+    const jar = await signedIn(user.email);
+    const { accounts, sessions } = runtime.handle.tables;
+    await runtime.handle.db
+      .update(accounts)
+      .set({ password: null })
+      .where(eq(accounts.userId, user.id));
+    expect((await json(await rest(jar, 'users/me'))).hasPassword).toBe(false);
+
+    await runtime.handle.db
+      .update(sessions)
+      .set({ createdAt: new Date(Date.now() - 6 * 60_000) })
+      .where(eq(sessions.userId, user.id));
+    const stale = await rest(jar, 'users/updateProfile', { email: 'sso-moved@security.test' });
+    expect(stale.status).toBe(403);
+    expect((await json(stale)).error).toMatchObject({ key: 'auth.reauthenticate' });
+    expect(sent).toHaveLength(0);
+
+    await runtime.handle.db
+      .update(sessions)
+      .set({ createdAt: new Date(Date.now() - 60_000) })
+      .where(eq(sessions.userId, user.id));
+    const fresh = await rest(jar, 'users/updateProfile', { email: 'sso-moved@security.test' });
+    expect((await json(fresh)).emailChange).toEqual({
+      status: 'sent',
+      email: 'sso-moved@security.test',
+    });
+  });
+
+  it('mails the old address a link that puts it back and signs out everywhere', async () => {
+    const user = await account();
+    const jar = await signedIn(user.email);
+    const other = await signedIn(user.email);
+    const token = await askToMove(jar, 'thief@security.test');
+    expect((await rest(new Jar(), 'users/verifyEmail', { token })).status).toBe(200);
+
+    const notice = sent.find((mail) => mail.to[0] === user.email);
+    expect(notice?.subject).toBe('The email address of your Manablox account was changed');
+    expect(notice?.text).toContain('thief@security.test');
+    const undo = tokenIn(notice, '/revert-email');
+    const stored = await runtime.handle.db.select().from(runtime.handle.tables.verifications);
+    expect(stored.some((row) => /^revert-email:[0-9a-f]{64}$/.test(row.identifier))).toBe(true);
+    expect(stored.some((row) => `${row.identifier}${row.value}`.includes(undo))).toBe(false);
+    expect((await runtime.repos.users.findById(user.id))?.email).toBe('thief@security.test');
+
+    const reverted = await rest(new Jar(), 'users/revertEmail', { token: undo });
+    expect(await json(reverted)).toEqual({ email: user.email, restored: true });
+    expect(await runtime.repos.users.findById(user.id)).toMatchObject({
+      email: user.email,
+      emailVerified: true,
+    });
+    expect((await rest(jar, 'users/me')).status).toBe(401);
+    expect((await rest(other, 'users/me')).status).toBe(401);
+    expect(await actions(user.id)).toContain('user.revertEmailChange');
+
+    const again = await rest(new Jar(), 'users/revertEmail', { token: undo });
+    expect((await json(again)).error).toMatchObject({ key: 'auth.email.tokenInvalid' });
+  });
+
+  it('voids a confirmation link asked for from an address the account no longer has', async () => {
+    const user = await account();
+    const jar = await signedIn(user.email);
+    const first = await askToMove(jar, 'first@security.test');
+    const second = await askToMove(jar, 'second@security.test');
+    expect((await rest(new Jar(), 'users/verifyEmail', { token: second })).status).toBe(200);
+
+    const stale = await rest(new Jar(), 'users/verifyEmail', { token: first });
+    expect((await json(stale)).error).toMatchObject({ key: 'auth.email.tokenInvalid' });
+    expect((await runtime.repos.users.findById(user.id))?.email).toBe('second@security.test');
+  });
+
+  it('voids confirmation links asked for before a change was undone', async () => {
+    const user = await account();
+    const jar = await signedIn(user.email);
+    const kept = await askToMove(jar, 'kept@security.test');
+    const moved = await askToMove(jar, 'moved-away@security.test');
+    expect((await rest(new Jar(), 'users/verifyEmail', { token: moved })).status).toBe(200);
+    const notice = sent.find((mail) => mail.to[0] === user.email);
+    await rest(new Jar(), 'users/revertEmail', { token: tokenIn(notice, '/revert-email') });
+
+    // The old address is back, so `kept` matches it again, but it stays void.
+    expect((await runtime.repos.users.findById(user.id))?.email).toBe(user.email);
+    const afterUndo = await rest(new Jar(), 'users/verifyEmail', { token: kept });
+    expect((await json(afterUndo)).error).toMatchObject({ key: 'auth.email.tokenInvalid' });
+    expect((await runtime.repos.users.findById(user.id))?.email).toBe(user.email);
+
+    // One asked for after the undo goes through.
+    const later = await askToMove(await signedIn(user.email), 'later@security.test');
+    expect((await rest(new Jar(), 'users/verifyEmail', { token: later })).status).toBe(200);
+    expect((await runtime.repos.users.findById(user.id))?.email).toBe('later@security.test');
   });
 });
 

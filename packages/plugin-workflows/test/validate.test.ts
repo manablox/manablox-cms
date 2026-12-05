@@ -213,6 +213,7 @@ describe('validateWorkflow', () => {
       kind: 'action' as const,
       action: 'mail.send',
       credentialId: 'cred-bearer',
+      signingCredentialId: null,
       config: { to: ['x@example.com'], cc: [], subject: 'Hi', body: '', html: false, from: '' },
     } as WorkflowNode;
     expect(problems(workflow([call], [link(WORKFLOW_TRIGGER_ID, call.id, 'out')]))).toEqual([

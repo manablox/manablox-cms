@@ -1,8 +1,10 @@
 import { isUuid, ManabloxError, type PluginServer } from '@manablox/core';
 import type { PluginHelpers } from '@manablox/server';
 import type { Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { webhookKeys } from './keys.js';
 import type { WebhooksServices } from './services/index.js';
+import { MAX_INCOMING_BYTES } from './services/webhook/incoming.js';
 
 /** Where incoming calls arrive under the plugin's prefix. */
 const INCOMING = '/plugins/webhooks/in';
@@ -73,9 +75,18 @@ export const webhookServer: PluginServer<WebhooksServices> = {
       scopes: ['management'],
       register(app, helpers) {
         const limit = helpers.rateLimit(webhookKeys.rateLimits.incoming);
+        // Anyone may call; nothing past the limit is buffered, before any lookup.
+        const sized = bodyLimit({
+          maxSize: MAX_INCOMING_BYTES,
+          onError: () => {
+            throw ManabloxError.tooLarge('plugins.webhooks.payload.tooLarge', {
+              max: MAX_INCOMING_BYTES,
+            });
+          },
+        });
         // `<spaceId>/<slug>` is production's endpoint; another environment's names it in between.
-        app.all('/in/:spaceId/:slug', limit, (c) => receive(c, helpers, null));
-        app.all('/in/:spaceId/:environment/:slug', limit, (c) =>
+        app.all('/in/:spaceId/:slug', limit, sized, (c) => receive(c, helpers, null));
+        app.all('/in/:spaceId/:environment/:slug', limit, sized, (c) =>
           receive(c, helpers, c.req.param('environment') ?? null),
         );
       },

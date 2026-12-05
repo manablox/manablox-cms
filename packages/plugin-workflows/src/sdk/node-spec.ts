@@ -70,7 +70,9 @@ export interface WorkflowTemplateField {
 /** An id on a node that points at another record of the space. */
 export interface WorkflowNodeIdRef {
   kind: 'credential' | 'workflow';
-  field: 'credentialId' | 'workflowId';
+  field: 'credentialId' | 'signingCredentialId' | 'workflowId';
+  /** What a designed or coded step names the record under. */
+  step: 'credential' | 'signingCredential' | 'workflow';
   id: string | null;
 }
 
@@ -231,16 +233,25 @@ export const WORKFLOW_NODE_SPECS: { [K in WorkflowNodeKind]: WorkflowNodeSpec<K>
     branches: { onError: 'error' },
     pauses: false,
     templateFields: (node) => [{ at: ['config'], value: node.config }],
-    idRefs: (node) => [{ kind: 'credential', field: 'credentialId', id: node.credentialId }],
+    idRefs: (node) => [
+      { kind: 'credential', field: 'credentialId', step: 'credential', id: node.credentialId },
+      {
+        kind: 'credential',
+        field: 'signingCredentialId',
+        step: 'signingCredential',
+        id: node.signingCredentialId,
+      },
+    ],
     check: noCheck,
     read: (raw) => ({
       action: str(raw.action),
       config: record(raw.config),
       credentialId: str(raw.credentialId) || null,
+      signingCredentialId: str(raw.signingCredentialId) || null,
     }),
     design: {
       fields:
-        '"action": "<action type>", "config": {<the action\'s fields>}, "credential": "<credential name or null>"',
+        '"action": "<action type>", "config": {<the action\'s fields>}, "credential": "<credential name or null>", "signingCredential": "<signing credential name or null, for an action that signs>"',
       hint: 'runs an action; leaves by "ok" when it succeeded and by "error" when it failed.',
     },
   },
@@ -415,7 +426,9 @@ export const WORKFLOW_NODE_SPECS: { [K in WorkflowNodeKind]: WorkflowNodeSpec<K>
     branches: { onError: 'error' },
     pauses: false,
     templateFields: (node) => [{ at: ['input'], value: node.input }],
-    idRefs: (node) => [{ kind: 'workflow', field: 'workflowId', id: node.workflowId }],
+    idRefs: (node) => [
+      { kind: 'workflow', field: 'workflowId', step: 'workflow', id: node.workflowId },
+    ],
     check: noCheck,
     read: (raw) => ({
       workflowId: str(raw.workflowId) || null,

@@ -80,6 +80,7 @@ export function testMe(overrides: Partial<Me> = {}, features: TestFeatures = {})
     image: null,
     role: 'editor',
     emailVerified: true,
+    hasPassword: true,
     twoFactor: { enabled: false, available: true, required: false, pending: false },
     spaces: {},
     permissions: {},

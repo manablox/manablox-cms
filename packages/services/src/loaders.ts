@@ -3,6 +3,7 @@ import { type ResolvedScope, type Scope, stagingIdOf } from '@manablox/core';
 import type { Manablox } from '@manablox/core/node';
 import type { AssetRow, ContentRow, Repositories, SpaceRow, TagRow, UserRow } from '@manablox/db';
 import DataLoader from 'dataloader';
+import { PUBLIC_LIST_MAX_LIMIT } from './public-query.js';
 import {
   assetRelationQuery,
   contentRelationQuery,
@@ -15,7 +16,7 @@ export interface Loaders {
   publishedContent: DataLoader<string, ContentRow | null>;
   asset: DataLoader<string, AssetRow | null>;
   user: DataLoader<string, UserRow | null>;
-  /** Children keyed by parent id. */
+  /** The first `PUBLIC_LIST_MAX_LIMIT` children, keyed by parent id. */
   children: DataLoader<string, ContentRow[]>;
   /** The space row, for its default locale. */
   space: DataLoader<string, SpaceRow | null>;
@@ -122,8 +123,11 @@ export function createLoaders(
   // Published in production, or in the request's staging environment.
   const assetStaging = stagingIdOf(environment?.spaceId === spaceId ? environment : null);
 
+  // Outside its `publishAt`/`unpublishAt` window an asset is not delivered, metadata included.
+  const availableAt = () => (options.publishedAssetsOnly ? { availableAt: new Date() } : {});
+
   const loadAssets = async (ids: readonly string[]): Promise<(AssetRow | null)[]> => {
-    const rows = await repos.assets.listByIds([...ids], spaceId);
+    const rows = await repos.assets.listByIds([...ids], spaceId, availableAt());
     if (!options.publishedAssetsOnly || rows.length === 0) return byId(rows, ids);
 
     // One query per batch.
@@ -145,6 +149,7 @@ export function createLoaders(
           ...query.filter,
           published: options.publishedAssetsOnly,
           ...(assetStaging ? { stagingId: assetStaging } : {}),
+          ...availableAt(),
         },
         query.pagination,
       );
@@ -155,7 +160,9 @@ export function createLoaders(
       environmentId: key.environmentId,
       locale: key.locale ?? (await defaultLocaleOf(loaders, key.spaceId)),
     });
-    const page = await repos.content.page(query.filter, query.pagination, query.sorts, published);
+    const page = await repos.content.page(query.filter, query.pagination, query.sorts, published, {
+      count: false,
+    });
     return { target: 'content', items: page.items, typeIds: query.typeIds };
   };
 
@@ -170,7 +177,7 @@ export function createLoaders(
     user: new DataLoader(async (ids) => byId(await repos.users.listByIds([...ids]), ids)),
     children: new DataLoader(async (parentIds) => {
       const rows = await visible(
-        await repos.content.listByParents([...parentIds], published, scope),
+        await repos.content.listByParents([...parentIds], PUBLIC_LIST_MAX_LIMIT, published, scope),
       );
       const grouped = new Map<string, ContentRow[]>();
       for (const row of rows) {
@@ -187,7 +194,7 @@ export function createLoaders(
       return byId(await repos.spaces.listByIds([...ids]), ids);
     }),
     contentTags: new DataLoader(async (localizationIds) => {
-      const grouped = await repos.tags.listByLocalizations([...localizationIds]);
+      const grouped = await repos.tags.listByLocalizations([...localizationIds], spaceId);
       return localizationIds.map((id) => grouped.get(id) ?? []);
     }),
     assetTags: new DataLoader(async (assetIds) => {

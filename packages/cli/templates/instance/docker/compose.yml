@@ -59,7 +59,6 @@ x-cms-env: &cms-env
   DATABASE_URL: file:/data/db/manablox.db
 {{/if}}
   REDIS_URL: redis://valkey:6379
-  AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET}
   STORAGE_LOCAL_PATH: /data/uploads
   MEDIA_CACHE_PATH: /data/media-cache
 
@@ -166,10 +165,13 @@ services:
       <<: *cms-env
 {{#if !sqlite}}
       DATABASE_URL: *app-database-url
-      MIGRATION_DATABASE_URL: *owner-database-url
 {{/if}}
       PORT: '3000'
       PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL}
+      # Only this process signs sessions and decrypts the stored secrets.
+      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET}
+      SECRETS_KEY: ${SECRETS_KEY:?set SECRETS_KEY}
+      MEDIA_SIGNING_SECRET: ${MEDIA_SIGNING_SECRET:?set MEDIA_SIGNING_SECRET}
 {{#if mailpit}}
       MAILPIT_HOST: mailpit
       MAILPIT_PORT: '1025'
@@ -228,7 +230,7 @@ services:
       DATABASE_SSL: ${DATABASE_SSL:-}
 {{/if}}
       DB_POOL_MAX: ${DB_POOL_MAX:-}
-      MEDIA_SIGNING_SECRET: ${MEDIA_SIGNING_SECRET:-}
+      MEDIA_SIGNING_SECRET: ${MEDIA_SIGNING_SECRET:?set MEDIA_SIGNING_SECRET}
       CACHE_ENABLED: ${CACHE_ENABLED:-}
       CACHE_SYNC_INTERVAL: ${CACHE_SYNC_INTERVAL:-}
       RATE_LIMIT: ${RATE_LIMIT:-}

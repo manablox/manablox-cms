@@ -3,8 +3,9 @@ import { accessTokenFor } from './oauth.js';
 
 /**
  * The request headers that carry a credential, by lower-cased name: an API key as its header
- * (`X-Api-Key` by default), bearer and OAuth 2 tokens and basic auth as `authorization`.
- * Other kinds (SMTP, custom, HMAC secrets) are not headers and give none.
+ * (`X-Api-Key` by default), bearer and OAuth 2 tokens and basic auth as `authorization`, and
+ * a `headers` credential as each of its headers. Other kinds (SMTP, custom, HMAC secrets) are
+ * not headers and give none.
  */
 export async function credentialHeaders(
   credential: CredentialSecret,
@@ -24,6 +25,10 @@ export async function credentialHeaders(
     }
     case 'oauth2':
       return { authorization: `Bearer ${await accessTokenFor(credential, fetchImpl)}` };
+    case 'headers':
+      return Object.fromEntries(
+        Object.entries(data).map(([name, value]) => [name.toLowerCase(), value]),
+      );
     default:
       return {};
   }

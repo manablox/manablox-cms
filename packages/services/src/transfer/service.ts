@@ -197,7 +197,7 @@ export class SpaceTransferService {
       const rows = runtimeOnly(await allContent(this.repos, within));
       payload.contents = selectContents(rows.map(toExportedContent), selection.contents);
       if (wanted.has('history')) await attachHistory(this.repos, payload.contents);
-      await attachContentTags(this.repos, payload.contents);
+      await attachContentTags(this.repos, spaceId, payload.contents);
     }
     if (wanted.has('assets')) {
       payload.assets = (await allAssets(this.repos, spaceId)).map(toExportedAsset);

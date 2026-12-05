@@ -9,6 +9,7 @@ import {
   envOptional,
   envString,
   requireEnv,
+  secretsConfigFromEnv,
   storageConfigFromEnv,
 } from '@manablox/core';
 import { migrateDatabase } from '@manablox/db';
@@ -33,6 +34,7 @@ const config = defineConfig({
     trustedOrigins: [publicUrl],
     emailAndPassword: true,
   },
+  secrets: secretsConfigFromEnv(),
   storage: storageConfigFromEnv(),
   plugins,
 });

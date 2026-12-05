@@ -74,6 +74,8 @@ export interface WorkflowActionStepInput extends StepBase {
   config?: Record<string, unknown> | undefined;
   /** A credential slug of the same space; resolved to an id when the row is written. */
   credential?: string | undefined;
+  /** A `signing` credential slug, for an action that signs what it sends (`http`). */
+  signingCredential?: string | undefined;
   /** A step key the `error` port goes to. Without one a failure ends the run. */
   onError?: string | undefined;
   continueOnError?: boolean | undefined;
@@ -461,6 +463,9 @@ function buildNode(
       config: action.config ?? {},
       continueOnError: action.continueOnError ?? false,
       credentialId: action.credential ? ref.credential(action.credential) : null,
+      signingCredentialId: action.signingCredential
+        ? ref.credential(action.signingCredential)
+        : null,
     };
   }
   if (kind === 'condition') {

@@ -235,10 +235,11 @@ describe('manablox create: files', () => {
       `x-owner-database-url: &owner-database-url postgres://\${DATABASE_OWNER_USER:-manablox_owner}:\${DATABASE_OWNER_PASSWORD}@postgres:5432/`,
     );
     for (const name of ['migrate', 'api']) {
-      const block = service(compose, name);
-      expect(block, name).toContain('DATABASE_URL: *app-database-url');
-      expect(block, name).toContain('MIGRATION_DATABASE_URL: *owner-database-url');
+      expect(service(compose, name), name).toContain('DATABASE_URL: *app-database-url');
     }
+    // SEC-M10: only the migration step holds the owner's credentials.
+    expect(service(compose, 'migrate')).toContain('MIGRATION_DATABASE_URL: *owner-database-url');
+    expect(service(compose, 'api')).not.toMatch(/MIGRATION_DATABASE_URL|owner-database-url/);
     for (const name of ['public', 'site']) {
       expect(service(compose, name), name).not.toMatch(/database-url|DATABASE_(OWNER|APP)_/);
     }
@@ -263,10 +264,12 @@ describe('manablox create: files', () => {
     const roles = file(files, 'postgres/init/10-roles.sh');
     expect(roles).toContain('alter schema public owner to :"owner";');
     expect(roles).toContain(`\${DATABASE_APP_USER:-manablox_app}`);
-    // Runs after 10-roles.sh, so the default privilege names the owner role.
-    expect(file(files, 'postgres/init/20-public-role.sh')).toContain(
-      `alter default privileges for role "\${DATABASE_OWNER_USER:-manablox_owner}"`,
-    );
+    // Runs after 10-roles.sh, so the default privilege names the owner role. Values go in as
+    // psql variables, so a quote in the password cannot end the statement.
+    const publicRole = file(files, 'postgres/init/20-public-role.sh');
+    expect(publicRole).toContain(`-v owner="\${DATABASE_OWNER_USER:-manablox_owner}"`);
+    expect(publicRole).toContain('alter default privileges for role :"owner" in schema public');
+    expect(publicRole).toContain('create role :"public_role" login password :\'public_password\';');
     expect(file(files, 'README.md')).toContain('`manablox_app` is what `api` logs in as');
   });
 

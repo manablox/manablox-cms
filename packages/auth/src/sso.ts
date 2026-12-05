@@ -27,11 +27,12 @@ import type {
   SsoSignInProvider,
   SsoTestResult,
 } from './sso/types.js';
+import { addressVerified } from './sso/verified.js';
 import { providerViews, summary } from './sso/views.js';
 import { userAuditor } from './user.service.js';
 
 export { emailInDomains } from './sso/domains.js';
-export { withSsoSecrets } from './sso/secrets.js';
+export { SSO_SECRETS, withSsoSecrets } from './sso/secrets.js';
 export * from './sso/types.js';
 
 /** What the ACS needs to know about its provider before the plugin runs. */
@@ -188,12 +189,14 @@ export class SsoService {
   /** The provider for an address, and whether it must be used; `null` while the feature is off. */
   async lookup(email: string): Promise<(SsoSignInProvider & { required: boolean }) | null> {
     const row = await this.providerFor(email);
-    return row ? { providerId: row.providerId, name: row.name, required: row.requireSso } : null;
+    if (!row) return null;
+    return { providerId: row.providerId, name: row.name, required: await this.binds(row, email) };
   }
 
   /** Whether password sign-in and resets are refused for an address. */
   async requiredFor(email: string): Promise<boolean> {
-    return (await this.providerFor(email))?.requireSso === true;
+    const row = await this.providerFor(email);
+    return row ? this.binds(row, email) : false;
   }
 
   /**
@@ -222,6 +225,14 @@ export class SsoService {
       : await this.repos.users.findByEmail(email);
     if (user) {
       if (user.banned) return refuse('sso_banned', 'auth.sso.banned', 'banned');
+      // An address alone links only what the IdP vouches for, and never a superadmin: a
+      // deceptive IdP or one that lets people pick their address would take the account.
+      if (!ownerId && !addressVerified(provider, input)) {
+        return refuse('sso_unverified', 'auth.sso.unverified', 'unverified');
+      }
+      if (!ownerId && user.role === 'superadmin') {
+        return refuse('sso_superadmin', 'auth.sso.superadmin', 'superadmin');
+      }
       return { action: 'link', userId: user.id, profile: 'preserve' };
     }
     if (!provider.createAccounts) return refuse('sso_no_account', 'auth.sso.noAccount', 'account');
@@ -341,6 +352,16 @@ export class SsoService {
       emailInDomains(email, row.domain),
     );
     return rows.find((row) => row.requireSso) ?? rows[0] ?? null;
+  }
+
+  /**
+   * `require SSO` binds every account in the provider's domains but superadmins: never linked
+   * by their address, they keep password and two-factor as the way in.
+   */
+  private async binds(row: SsoProviderRow, email: string): Promise<boolean> {
+    if (!row.requireSso) return false;
+    const user = await this.repos.users.findByEmail(email.trim().toLowerCase());
+    return user?.role !== 'superadmin';
   }
 
   /** Audits a refused SSO sign-in; not awaited, as the sign-in transaction is still open. */

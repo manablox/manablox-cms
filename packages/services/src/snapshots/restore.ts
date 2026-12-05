@@ -2,9 +2,11 @@ import { randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
 import { type ControlScope, ManabloxError, purgeTags, type SpaceRole } from '@manablox/core';
+import { resealSecret } from '@manablox/core/node';
 import type { SpaceRow, TransactionRepositories } from '@manablox/db';
 import { API_HOST_SOURCE } from '../api-host.service.js';
 import { controlScopeTag } from '../controls/store.js';
+import { credentialContext } from '../credentials/service.js';
 import {
   credentialsRestoredHooks,
   hostSources,
@@ -288,15 +290,30 @@ export class SnapshotRestores {
     ids: Map<string, string>,
   ): Promise<void> {
     const credentials = await this.ctx.repos.credentials.listBySpace(sourceId);
+    const key = this.ctx.manablox.config.secrets.key ?? '';
     await this.ctx.repos.transaction(async (tx) => {
       const sealed = new Set<string>();
       for (const credential of credentials) {
         const target = ids.get(credential.id);
         if (!target || credential.data === null) continue;
-        await tx.credentials.update(target, {
-          data: credential.data,
-          hint: credential.hint,
-        });
+        let data: string;
+        try {
+          // Bound to its row, so encrypted again for the copy.
+          data = resealSecret(
+            credential.data,
+            key,
+            credentialContext(sourceId, credential.id),
+            credentialContext(restoredId, target),
+          );
+        } catch (error) {
+          // One unreadable value stays empty in the copy; the others still come over.
+          this.ctx.manablox.logger.warn(
+            { err: error, credentialId: credential.id },
+            'credential secret not carried over',
+          );
+          continue;
+        }
+        await tx.credentials.update(target, { data, hint: credential.hint });
         sealed.add(credential.id);
       }
       for (const { kind, hook } of credentialsRestoredHooks(this.ctx.manablox)) {

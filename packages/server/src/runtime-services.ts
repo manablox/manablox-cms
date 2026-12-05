@@ -60,6 +60,7 @@ import {
   RedirectService,
   RoleService,
   reconcileTotals,
+  refreshSearchText,
   ScheduleService,
   SnapshotService,
   SpaceConfigService,
@@ -165,7 +166,7 @@ export function accountServices(
   const twoFactor = new TwoFactorService(manablox, repos, authMails);
   const sso = new SsoService(manablox, repos, {
     spaces: { addMembers: deps.addMembers },
-    secret: manablox.config.auth.secret,
+    secret: manablox.config.secrets.key ?? '',
   });
   const users = new UserService(repos, {
     provisioned: manablox.config.control.provisioned,
@@ -178,6 +179,7 @@ export function accountServices(
     emailVerification,
     twoFactor,
     sso,
+    secretsKey: manablox.config.secrets.key,
   });
   const apiKeys = new ApiKeyService(repos, manablox.logger, manablox);
   return {
@@ -276,6 +278,10 @@ export function coreJobs(
       if (Object.values(report).some((count) => count > 0)) {
         manablox.logger.info(report, 'snapshots maintained');
       }
+    },
+    'maintenance:searchText': async () => {
+      const changed = await refreshSearchText(manablox.contentTypes, repos);
+      if (changed !== null) manablox.logger.info({ changed }, 'search text rebuilt');
     },
     'maintenance:verifyDomains': async () => {
       const report = await runtime().hostVerifier.sweep();

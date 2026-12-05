@@ -61,6 +61,7 @@ const event = (over: Partial<RealtimeEvent>): RealtimeEvent => ({
   targetKind: 'content',
   targetId: 'doc-1',
   targetLabel: 'Home',
+  typeId: 'page',
   actor: { kind: 'user', id: 'u-alice', label: 'alice@example.com' },
   clientId: 'other-tab',
   ...over,
@@ -144,6 +145,9 @@ describe('applyRemoteChanges', () => {
     expect(draft.changedElsewhere).toBeNull();
     applyRemoteChange(event({ action: 'content.delete' }));
     expect(draft.changedElsewhere).toEqual({ by: 'alice@example.com', action: 'content.delete' });
+    // SEC-M16: without `user:read` the server leaves out who it was.
+    applyRemoteChange(event({ actor: { kind: 'user', id: null, label: '' } }));
+    expect(draft.changedElsewhere).toEqual({ by: 'Someone', action: 'content.update' });
   });
 
   it('maps each kind of target to the invalidation its write would have made', () => {

@@ -1,7 +1,7 @@
-/** What the engine hands actions: repositories, the content service, mail, push and the limits. */
+/** What the engine hands actions: repositories, content and approvals, mail, push and the limits. */
 
 import type { Repositories } from '@manablox/db';
-import type { ContentService, Mailer, Pusher } from '@manablox/services';
+import type { ApprovalService, ContentService, Mailer, Pusher } from '@manablox/services';
 
 /** The content writes the content actions make, straight on `ContentService`. */
 export type WorkflowContentWrites = Pick<
@@ -17,11 +17,15 @@ export interface WorkflowLimits {
   maxCrawlPages: number;
 }
 
+/** Asks for review of a document instead of publishing it. */
+export type WorkflowApprovals = Pick<ApprovalService, 'request'>;
+
 /** What the engine hands every action; some are missing outside management instances. */
 export interface WorkflowActionServices {
   repos: Repositories;
   mailer: Mailer | null;
   pusher: Pusher | null;
   content: WorkflowContentWrites | null;
+  approvals: WorkflowApprovals | null;
   limits: WorkflowLimits;
 }

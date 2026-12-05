@@ -11,6 +11,8 @@ defineProps<{
   label: string;
   namePlaceholder?: string | undefined;
   valuePlaceholder?: string | undefined;
+  /** Values are secrets: masked and never autofilled. */
+  secret?: boolean | undefined;
 }>();
 
 function patch(index: number, part: Partial<Entry>) {
@@ -32,6 +34,8 @@ function patch(index: number, part: Partial<Entry>) {
       <TextField
         :model-value="entry.value"
         class="mb-input-mono"
+        :type="secret ? 'password' : 'text'"
+        :autocomplete="secret ? 'off' : undefined"
         :placeholder="valuePlaceholder ?? 'value'"
         :readonly="readOnly"
         :aria-label="`${label} ${index + 1}: value`"

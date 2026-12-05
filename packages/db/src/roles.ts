@@ -1,6 +1,6 @@
-import { type DatabaseConfig, databaseDialect } from '@manablox/core';
+import type { DatabaseConfig } from '@manablox/core';
 import postgres from 'postgres';
-import type { Sql } from './client.js';
+import type { DatabaseHandle, Sql } from './client.js';
 
 /** Schemas the app reads and writes: core and plugin tables, and the migration journals. */
 const SCHEMAS = ['public', 'drizzle'];
@@ -86,16 +86,22 @@ export async function appRolesOf(owner: Sql): Promise<string[]> {
 }
 
 /**
- * The startup warning for a database setup: a production Postgres instance without an owner
- * role for migrations, or a migration URL on SQLite, which ignores it.
+ * The startup warning for a production Postgres process whose role could rewrite the schema:
+ * a superuser, or the owner of `public` or of a table in it. Such a role could lift the audit
+ * log guard; the migrations belong to an owner role the process does not hold. SQLite has no
+ * roles.
  */
-export function databaseRoleWarning(
-  config: Pick<DatabaseConfig, 'url' | 'migrationUrl'>,
+export async function databaseRoleWarning(
+  handle: DatabaseHandle,
   production: boolean,
-): string | null {
-  if (databaseDialect(config.url) === 'sqlite') {
-    return config.migrationUrl ? 'MIGRATION_DATABASE_URL is ignored on SQLite' : null;
-  }
-  if (!production || config.migrationUrl) return null;
-  return 'MIGRATION_DATABASE_URL is not set: the app role owns the schema, so it could lift the audit log guard; see the database roles guide';
+): Promise<string | null> {
+  if (!production || handle.kind !== 'postgres') return null;
+  const [row] = await handle.sql<{ owns: boolean }[]>`
+    select r.rolsuper
+      or exists (select 1 from pg_namespace n where n.nspname = 'public' and n.nspowner = r.oid)
+      or exists (select 1 from pg_tables t where t.schemaname = 'public' and t.tableowner = r.rolname)
+      as owns
+    from pg_roles r where r.rolname = current_user`;
+  if (!row?.owns) return null;
+  return 'the database role owns the schema or is a superuser, so it could lift the audit log guard: run the migrations as an owner role (MIGRATION_DATABASE_URL on the migrate step only) and the app as its own role; see the database roles guide';
 }

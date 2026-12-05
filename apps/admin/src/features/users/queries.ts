@@ -33,7 +33,8 @@ export function useUser(userId: MaybeRefOrGetter<string | null>) {
 
 /** The caller's own account; writes refresh the session. */
 export const profile = {
-  update(data: { name?: string; email?: string }) {
+  /** A new email needs `currentPassword` when the account has one. */
+  update(data: { name?: string; email?: string; currentPassword?: string }) {
     return api.users.updateProfile(data);
   },
   async changePassword(currentPassword: string, password: string): Promise<void> {
@@ -42,6 +43,10 @@ export const profile = {
   /** Redeems an email confirmation link. */
   verifyEmail(token: string) {
     return api.users.verifyEmail({ token });
+  },
+  /** Redeems the link mailed to the old address after a change. */
+  revertEmail(token: string) {
+    return api.users.revertEmail({ token });
   },
 };
 

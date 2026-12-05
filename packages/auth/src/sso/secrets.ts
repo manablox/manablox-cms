@@ -1,12 +1,18 @@
-import { decryptSecret } from '@manablox/core/node';
+import { decryptSecret, isLegacySecret } from '@manablox/core/node';
+import type { Repositories, SsoProviderRow } from '@manablox/db';
+import { ssoSecretContext } from './context.js';
 import { parseJson, type StoredOidc, type StoredSaml } from './stored.js';
 
 /** Decrypts the client secret inside a stored OIDC config. */
-function revealOidc(config: string, secret: string): string {
+function revealOidc(config: string, providerId: string, secret: string): string {
   const parsed = parseJson<Partial<StoredOidc>>(config);
   if (!parsed?.clientSecret) return config;
   try {
-    return JSON.stringify({ ...parsed, clientSecret: decryptSecret(parsed.clientSecret, secret) });
+    const context = ssoSecretContext(providerId, 'clientSecret');
+    return JSON.stringify({
+      ...parsed,
+      clientSecret: decryptSecret(parsed.clientSecret, secret, context),
+    });
   } catch {
     return config;
   }
@@ -21,11 +27,12 @@ interface SsoAdapter {
 }
 
 /** Decrypts the SP private key inside a stored SAML config, for signing and decryption. */
-function revealSaml(config: string, secret: string): string {
+function revealSaml(config: string, providerId: string, secret: string): string {
   const parsed = parseJson<StoredSaml>(config);
   if (!parsed?.spMetadata?.privateKey) return config;
   try {
-    const privateKey = decryptSecret(parsed.spMetadata.privateKey, secret);
+    const context = ssoSecretContext(providerId, 'privateKey');
+    const privateKey = decryptSecret(parsed.spMetadata.privateKey, secret, context);
     const encrypted = parsed.idpMetadata?.isAssertionEncrypted === true;
     return JSON.stringify({
       ...parsed,
@@ -41,12 +48,17 @@ function revealSaml(config: string, secret: string): string {
 }
 
 function revealRow(row: unknown, secret: string): unknown {
-  const { oidcConfig, samlConfig } = (row ?? {}) as { oidcConfig?: unknown; samlConfig?: unknown };
+  const { providerId, oidcConfig, samlConfig } = (row ?? {}) as {
+    providerId?: unknown;
+    oidcConfig?: unknown;
+    samlConfig?: unknown;
+  };
+  if (typeof providerId !== 'string') return row;
   if (typeof oidcConfig === 'string') {
-    return { ...(row as object), oidcConfig: revealOidc(oidcConfig, secret) };
+    return { ...(row as object), oidcConfig: revealOidc(oidcConfig, providerId, secret) };
   }
   if (typeof samlConfig === 'string') {
-    return { ...(row as object), samlConfig: revealSaml(samlConfig, secret) };
+    return { ...(row as object), samlConfig: revealSaml(samlConfig, providerId, secret) };
   }
   return row;
 }
@@ -86,3 +98,57 @@ export function withSsoSecrets<F extends (...args: never[]) => object>(
 ): F {
   return ((...args: Parameters<F>) => revealingAdapter(factory(...args), secret)) as F;
 }
+
+/** The sealed values of a provider row that wait for the rotation, with their place. */
+function legacyOf(row: SsoProviderRow) {
+  const oidc = parseJson<Partial<StoredOidc>>(row.oidcConfig);
+  const saml = parseJson<StoredSaml>(row.samlConfig);
+  const clientSecret = oidc?.clientSecret;
+  const privateKey = saml?.spMetadata?.privateKey;
+  return {
+    oidc: oidc && clientSecret && isLegacySecret(clientSecret) ? { oidc, clientSecret } : null,
+    saml: saml && privateKey && isLegacySecret(privateKey) ? { saml, privateKey } : null,
+  };
+}
+
+/** SSO client secrets and SP keys, for the start's count and `manablox secrets rotate`. */
+export const SSO_SECRETS = {
+  name: 'sso providers',
+  async pending({ repos }: { repos: Repositories }): Promise<number> {
+    let count = 0;
+    for (const row of await repos.ssoProviders.list()) {
+      const legacy = legacyOf(row);
+      count += (legacy.oidc ? 1 : 0) + (legacy.saml ? 1 : 0);
+    }
+    return count;
+  },
+  async rotate(
+    { repos }: { repos: Repositories },
+    reseal: (stored: string, context: string) => string,
+  ): Promise<number> {
+    let rotated = 0;
+    for (const row of await repos.ssoProviders.list()) {
+      const { oidc, saml } = legacyOf(row);
+      if (oidc) {
+        const context = ssoSecretContext(row.providerId, 'clientSecret');
+        const clientSecret = reseal(oidc.clientSecret, context);
+        await repos.ssoProviders.update(row.id, {
+          oidcConfig: JSON.stringify({ ...oidc.oidc, clientSecret }),
+        });
+        rotated++;
+      }
+      if (saml) {
+        const context = ssoSecretContext(row.providerId, 'privateKey');
+        const privateKey = reseal(saml.privateKey, context);
+        await repos.ssoProviders.update(row.id, {
+          samlConfig: JSON.stringify({
+            ...saml.saml,
+            spMetadata: { ...saml.saml.spMetadata, privateKey },
+          }),
+        });
+        rotated++;
+      }
+    }
+    return rotated;
+  },
+};

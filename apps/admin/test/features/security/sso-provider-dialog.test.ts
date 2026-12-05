@@ -44,6 +44,7 @@ const provider = {
     spEntityId: 'https://api.test/metadata',
     emailAttribute: null,
     nameAttribute: null,
+    verifiedAttribute: null,
     signRequests: true,
     encryptAssertions: false,
     idpInitiated: false,

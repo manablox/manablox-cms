@@ -47,7 +47,11 @@ export function syncCredentials(
         (!current || !services.credentials.matchesFields(current, definition.values));
       const sealed =
         stale && definition.values
-          ? services.credentials.sealFields(definition.credentialKind, definition.values)
+          ? services.credentials.sealFields(
+              { spaceId: space.id, id: current?.id ?? codeCredentialId(space.id, definition.slug) },
+              definition.credentialKind,
+              definition.values,
+            )
           : null;
 
       const desired = {

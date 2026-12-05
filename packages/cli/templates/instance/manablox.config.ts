@@ -11,6 +11,7 @@ import {
   mailConfigFromEnv,
   mediaConfigFromEnv,
   requireEnv,
+  secretsConfigFromEnv,
   storageConfigFromEnv,
 } from '@manablox/core';
 import { contentTypes } from './content-model.ts';
@@ -69,9 +70,13 @@ export default defineConfig({
     emailAndPassword: true,
   },
 
+  // SECRETS_KEY: encrypts credentials, SSO and AI keys at rest. Only this process gets it.
+  secrets: secretsConfigFromEnv(),
+
   storage: storageConfigFromEnv(),
 
-  // MEDIA_SIGNING_SECRET (defaults to AUTH_SECRET) and MEDIA_CACHE_PATH.
+  // MEDIA_SIGNING_SECRET and MEDIA_CACHE_PATH. Outside production the secrets default to keys
+  // derived from AUTH_SECRET; production sets each.
   media: { eager: ['thumb'], ...mediaConfigFromEnv() },
 
   // The shared cache and the job queue. Every process of this instance must point at the

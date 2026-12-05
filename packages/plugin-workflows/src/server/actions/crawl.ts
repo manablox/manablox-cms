@@ -51,7 +51,7 @@ export const crawlAction = defineWorkflowAction<CrawlConfig>({
     { path: 'pages.0.text', type: 'text', hint: 'The first page' },
     { path: 'count', type: 'number', hint: 'How many pages were read' },
   ],
-  credential: { kinds: ['apiKey', 'bearer', 'basic'], required: false },
+  credential: { kinds: ['apiKey', 'bearer', 'basic', 'headers'], required: false },
   fields: [
     { name: 'url', label: 'Start at', kind: 'template', required: true, placeholder: 'https://' },
     {

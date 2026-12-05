@@ -176,11 +176,19 @@ function actionNode(
   const usable =
     kind === 'http' ? credentials.filter((row) => HTTP_CREDENTIAL_KINDS.includes(row.kind)) : [];
   const credentialId = usable.length && chance(0.5) ? pick(usable).id : null;
-  const shared = { ...node(kind, 'action', x, y), kind: 'action' as const, credentialId };
+  const signing = kind === 'http' ? credentials.filter((row) => row.kind === 'signing') : [];
+  const signingCredentialId = signing.length && chance(0.3) ? pick(signing).id : null;
+  const shared = {
+    ...node(kind, 'action', x, y),
+    kind: 'action' as const,
+    credentialId,
+    signingCredentialId: null,
+  };
 
   if (kind === 'http') {
     return {
       ...shared,
+      signingCredentialId,
       action: 'http',
       config: {
         method: pick(['GET', 'POST', 'PUT']),
@@ -190,7 +198,6 @@ function actionNode(
           mode: pick(['event', 'custom', 'none']),
           template: '{"title": "{{ content.title }}"}',
         },
-        secret: null,
         timeoutMs: 10_000,
         allowErrorStatus: chance(0.5),
       },

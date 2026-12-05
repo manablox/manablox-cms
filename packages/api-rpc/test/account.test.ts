@@ -1,3 +1,4 @@
+import type { Principal } from '@manablox/auth';
 import { ids } from '@manablox/core/testing';
 import { call } from '@orpc/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -65,12 +66,21 @@ describe('users.updateProfile', () => {
     (ctx.emailVerification as unknown as { requestChange: typeof requestChange }).requestChange =
       requestChange;
 
+    const signedInAt = new Date('2026-12-04T10:00:00Z');
+    ctx.principal = { ...(ctx.principal as Principal), signedInAt };
+
     const result = await invoke<{ email: string; emailChange: unknown }>(
       userRouter.updateProfile,
-      { email: 'New@Example.com' },
+      { email: 'New@Example.com', currentPassword: 'the-password' },
       ctx,
     );
-    expect(requestChange).toHaveBeenCalledWith(ids.user, 'new@example.com', expect.any(Headers));
+    // SEC-M8: the proof goes along; the service checks it.
+    expect(requestChange).toHaveBeenCalledWith(
+      ids.user,
+      'new@example.com',
+      { currentPassword: 'the-password', signedInAt },
+      expect.any(Headers),
+    );
     expect(result).toMatchObject({
       email: 'owner@example.com',
       emailChange: { status: 'sent', email: 'new@example.com' },

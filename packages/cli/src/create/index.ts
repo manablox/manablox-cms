@@ -322,6 +322,8 @@ export function generateSecrets(): Secrets {
   const secret = (bytes: number) => randomBytes(bytes).toString('base64url');
   return {
     authSecret: secret(48),
+    secretsKey: secret(48),
+    mediaSigningSecret: secret(48),
     setupToken: secret(32),
     postgresPassword: secret(24),
     databaseOwnerPassword: secret(24),

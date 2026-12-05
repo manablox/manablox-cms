@@ -67,6 +67,8 @@ async function bootServer(scratch) {
       DATABASE_URL,
       REDIS_URL: '',
       AUTH_SECRET: 'perf-auth-secret-0123456789abcdef0123456789',
+      SECRETS_KEY: 'perf-secrets-key-0123456789abcdef0123456789',
+      MEDIA_SIGNING_SECRET: 'perf-media-secret-0123456789abcdef0123456789',
       PORT: String(PORT),
       PUBLIC_URL: BASE,
       NODE_ENV: 'production',

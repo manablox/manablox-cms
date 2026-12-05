@@ -4,11 +4,26 @@ import {
   type DocumentNode,
   type FieldNode,
   type FragmentDefinitionNode,
+  type GraphQLCompositeType,
   GraphQLError,
+  type GraphQLField,
+  type GraphQLNamedType,
+  type GraphQLSchema,
+  getNamedType,
+  getNullableType,
+  getOperationAST,
+  isCompositeType,
+  isInterfaceType,
+  isLeafType,
+  isListType,
+  isObjectType,
   Kind,
+  type NamedTypeNode,
+  type OperationDefinitionNode,
   parse,
   type SelectionSetNode,
   type ValidationContext,
+  type ValueNode,
 } from 'graphql';
 import type { Plugin } from 'graphql-yoga';
 
@@ -22,6 +37,11 @@ function refusal(
     params?: Record<string, number>;
     /** Answers the status whatever the client accepts. */
     fixedStatus?: boolean;
+    /**
+     * A request error refused before execution: 400 for `application/graphql-response+json`,
+     * 200 for plain JSON, as Yoga answers a validation error.
+     */
+    requestError?: boolean;
   },
 ): GraphQLError {
   const { message: _key, ...extensions } = toTransportError(
@@ -33,7 +53,11 @@ function refusal(
       code: options.code,
       ...options.params,
       ...extensions,
-      ...(options.fixedStatus ? { http: { status: extensions.status } } : {}),
+      ...(options.fixedStatus
+        ? { http: { status: extensions.status } }
+        : options.requestError
+          ? { http: { spec: true, status: extensions.status } }
+          : {}),
     },
   });
 }
@@ -71,7 +95,7 @@ export function depthLimitPlugin(limit: ContextLimit): Plugin {
               }
             }
 
-            const walk: Walk = { fragments, visits: 0, depths: new Map(), costs: new Map() };
+            const walk: Walk = { fragments, visits: 0, depths: new Map() };
             for (const definition of document.definitions) {
               if (definition.kind !== Kind.OPERATION_DEFINITION) continue;
               const depth = measure(definition, walk, new Set(), 0);
@@ -103,21 +127,21 @@ export function depthLimitPlugin(limit: ContextLimit): Plugin {
  */
 const MAX_VISITS = 10_000;
 
-/** Shared by the walks over one document. */
+/** Shared by the depth walk over one document. */
 interface Walk {
   fragments: Map<string, FragmentDefinitionNode>;
   visits: number;
   /** Depth of a fragment's own selections, counted from where it is spread. */
   depths: Map<string, number>;
-  /** Cost of a fragment's selections, by name and whether it is spread inside a connection. */
-  costs: Map<string, number>;
 }
 
-function tooLarge(node: ASTNode): GraphQLError {
+/** `requestError` when refused before execution rather than by a validation rule. */
+function tooLarge(node: ASTNode, requestError = false): GraphQLError {
   return refusal('Query has too many selections to check', node, {
     code: 'QUERY_TOO_LARGE',
     key: 'graphql.query.tooLarge',
     params: { maxSelections: MAX_VISITS },
+    requestError,
   });
 }
 
@@ -155,125 +179,308 @@ function measure(node: ASTNode, walk: Walk, visiting: Set<string>, depth: number
   return max;
 }
 
-/**
- * Rejects queries costing more than `maxComplexity`. A field costs one; a `limit`
- * multiplies its subtree, or `defaultListSize` when the limit is a variable.
- */
-export function complexityLimitPlugin(limit: ContextLimit, defaultListSize = 25): Plugin {
-  return {
-    onValidate({ context: request, addValidationRule }) {
-      const maxComplexity = typeof limit === 'number' ? limit : limit(request);
-      addValidationRule(
-        named(`complexityLimit${maxComplexity}`, (context: ValidationContext) => ({
-          Document(document: DocumentNode) {
-            const fragments = new Map<string, FragmentDefinitionNode>();
-            for (const definition of document.definitions) {
-              if (definition.kind === Kind.FRAGMENT_DEFINITION) {
-                fragments.set(definition.name.value, definition);
-              }
-            }
+/** The size assumed for a list without a `limit` argument or a `listSize` from the schema. */
+export const DEFAULT_LIST_SIZE = 25;
 
-            const walk: Walk = { fragments, visits: 0, depths: new Map(), costs: new Map() };
-            for (const definition of document.definitions) {
-              if (definition.kind !== Kind.OPERATION_DEFINITION) continue;
-              const cost = estimate(definition.selectionSet, walk, new Set(), defaultListSize);
-              if (walk.visits > MAX_VISITS) {
-                context.reportError(tooLarge(definition));
-                return;
-              }
-              if (cost > maxComplexity) {
-                context.reportError(
-                  refusal(
-                    `Query exceeds the maximum complexity of ${maxComplexity} (estimated ${Math.round(cost)})`,
-                    definition,
-                    {
-                      code: 'QUERY_TOO_COMPLEX',
-                      key: 'graphql.query.tooComplex',
-                      params: { maxComplexity },
-                    },
-                  ),
-                );
-                return;
-              }
-            }
-          },
-        })),
-      );
+/** The least a root field costs, so aliases cannot repeat a cheap one for free. */
+export const ROOT_FIELD_COST = 10;
+
+/** Root fields one operation may select, counted through fragments. */
+export const MAX_ROOT_FIELDS = 20;
+
+/**
+ * A field's `extensions.listSize`: how many times its subtree is resolved, for a field without
+ * a `limit` argument. `1` for a list another field already sized, such as the items of a page
+ * or the nested entries of a menu; a field setting's maximum where one bounds the list.
+ */
+export interface CostExtensions {
+  listSize?: number;
+}
+
+export interface CostOptions {
+  /** The request's variables, which a `limit` may name. */
+  variables?: Readonly<Record<string, unknown>> | null | undefined;
+  operationName?: string | null | undefined;
+  defaultListSize?: number;
+}
+
+export interface Cost {
+  /** The operation that runs; `null` when the document names none that matches. */
+  operation: OperationDefinitionNode | null;
+  /** `POSITIVE_INFINITY` for a cyclic fragment. */
+  cost: number;
+  /** Root fields, counted through fragments. */
+  rootFields: number;
+  /** The document has more selections than the walk checks. */
+  tooLarge: boolean;
+}
+
+/**
+ * What an operation costs. A field costs one; a field with a selection adds its subtree times
+ * its multiplier: the `limit` it is called with (a variable by the value sent), the
+ * argument's default, a `listSize` from the schema, or `defaultListSize` for a list whose items
+ * can nest further. A list of items with leaf fields only cannot fan out and is not
+ * multiplied. Every root field costs at least `ROOT_FIELD_COST`.
+ */
+export function estimateCost(
+  schema: GraphQLSchema,
+  document: DocumentNode,
+  options: CostOptions = {},
+): Cost {
+  const operation = getOperationAST(document, options.operationName ?? undefined);
+  if (!operation) return { operation: null, cost: 0, rootFields: 0, tooLarge: false };
+
+  const pricing: Pricing = {
+    schema,
+    fragments: new Map(),
+    variables: options.variables ?? {},
+    defaults: new Map(),
+    defaultListSize: options.defaultListSize ?? DEFAULT_LIST_SIZE,
+    visits: 0,
+    costs: new Map(),
+    roots: new Map(),
+  };
+  for (const definition of document.definitions) {
+    if (definition.kind === Kind.FRAGMENT_DEFINITION) {
+      pricing.fragments.set(definition.name.value, definition);
+    }
+  }
+  for (const definition of operation.variableDefinitions ?? []) {
+    if (definition.defaultValue) {
+      pricing.defaults.set(definition.variable.name.value, definition.defaultValue);
+    }
+  }
+
+  const root = priceRoot(
+    operation.selectionSet,
+    schema.getRootType(operation.operation) ?? null,
+    pricing,
+    new Set(),
+  );
+  return {
+    operation,
+    cost: root.cost,
+    rootFields: root.fields,
+    tooLarge: pricing.visits > MAX_VISITS,
+  };
+}
+
+/**
+ * Refuses operations costing more than `maxComplexity` (see `estimateCost`) or selecting more
+ * than `MAX_ROOT_FIELDS` root fields. Checked before execution rather than during validation,
+ * since a `limit` variable is priced by the value the request sends and validation results
+ * are cached per document.
+ */
+export function complexityLimitPlugin(
+  limit: ContextLimit,
+  defaultListSize = DEFAULT_LIST_SIZE,
+): Plugin {
+  return {
+    onExecute({ args, setResultAndStopExecution }) {
+      // Yoga spreads what the host passed to `handle` into the execution context.
+      const context: object = args.contextValue;
+      const maxComplexity =
+        typeof limit === 'number' ? limit : limit(context as Record<string, unknown>);
+      const measured = estimateCost(args.schema, args.document, {
+        variables: args.variableValues,
+        operationName: args.operationName,
+        defaultListSize,
+      });
+      const refused = complexityRefusal(measured, maxComplexity);
+      if (refused) setResultAndStopExecution({ errors: [refused] });
     },
   };
 }
 
-function estimate(
+function complexityRefusal(measured: Cost, maxComplexity: number): GraphQLError | null {
+  const { operation } = measured;
+  if (!operation) return null;
+  if (measured.tooLarge) return tooLarge(operation, true);
+  if (measured.rootFields > MAX_ROOT_FIELDS) {
+    return refusal(`Query selects more than ${MAX_ROOT_FIELDS} root fields`, operation, {
+      code: 'TOO_MANY_ROOT_FIELDS',
+      key: 'graphql.query.tooManyRootFields',
+      params: { maxRootFields: MAX_ROOT_FIELDS },
+      requestError: true,
+    });
+  }
+  if (measured.cost <= maxComplexity) return null;
+  return refusal(
+    `Query exceeds the maximum complexity of ${maxComplexity} (estimated ${Math.round(measured.cost)})`,
+    operation,
+    {
+      code: 'QUERY_TOO_COMPLEX',
+      key: 'graphql.query.tooComplex',
+      params: { maxComplexity },
+      requestError: true,
+    },
+  );
+}
+
+/** Shared by the pricing of one operation. */
+interface Pricing {
+  schema: GraphQLSchema;
+  fragments: Map<string, FragmentDefinitionNode>;
+  variables: Readonly<Record<string, unknown>>;
+  /** Default values of the operation's variables. */
+  defaults: Map<string, ValueNode>;
+  defaultListSize: number;
+  visits: number;
+  /** A fragment's cost below the root; it depends on nothing but the fragment. */
+  costs: Map<string, number>;
+  /** A fragment's cost and field count at the root. */
+  roots: Map<string, { cost: number; fields: number }>;
+}
+
+function priceRoot(
   selectionSet: SelectionSetNode,
-  walk: Walk,
+  type: GraphQLCompositeType | null,
+  pricing: Pricing,
   visiting: Set<string>,
-  defaultListSize: number,
-  /** Inside a connection, whose `limit` already sized `items`. */
-  paged = false,
+): { cost: number; fields: number } {
+  let cost = 0;
+  let fields = 0;
+  for (const selection of selectionSet.selections) {
+    if (++pricing.visits > MAX_VISITS) break;
+    if (selection.kind === Kind.FIELD) {
+      fields += 1;
+      cost += Math.max(ROOT_FIELD_COST, priceField(selection, type, pricing, visiting));
+      continue;
+    }
+    if (selection.kind === Kind.INLINE_FRAGMENT) {
+      const inner = priceRoot(selection.selectionSet, type, pricing, visiting);
+      cost += inner.cost;
+      fields += inner.fields;
+      continue;
+    }
+    const name = selection.name.value;
+    if (visiting.has(name)) return { cost: Number.POSITIVE_INFINITY, fields };
+    const fragment = pricing.fragments.get(name);
+    if (!fragment) continue;
+    let inner = pricing.roots.get(name);
+    if (inner === undefined) {
+      inner = priceRoot(fragment.selectionSet, type, pricing, new Set([...visiting, name]));
+      pricing.roots.set(name, inner);
+    }
+    cost += inner.cost;
+    fields += inner.fields;
+  }
+  return { cost, fields };
+}
+
+function priceSelections(
+  selectionSet: SelectionSetNode,
+  type: GraphQLCompositeType | null,
+  pricing: Pricing,
+  visiting: Set<string>,
 ): number {
   let total = 0;
-
   for (const selection of selectionSet.selections) {
-    if (++walk.visits > MAX_VISITS) return total;
-
-    if (selection.kind === Kind.FRAGMENT_SPREAD) {
-      const name = selection.name.value;
-      // A cyclic fragment is unbounded, so fragments cannot bypass either limit.
-      if (visiting.has(name)) return Number.POSITIVE_INFINITY;
-      const fragment = walk.fragments.get(name);
-      if (!fragment) continue;
-      const key = `${name}:${paged}`;
-      let cost = walk.costs.get(key);
-      if (cost === undefined) {
-        cost = estimate(
-          fragment.selectionSet,
-          walk,
-          new Set([...visiting, name]),
-          defaultListSize,
-          paged,
-        );
-        walk.costs.set(key, cost);
-      }
-      total += cost;
+    if (++pricing.visits > MAX_VISITS) return total;
+    if (selection.kind === Kind.FIELD) {
+      total += priceField(selection, type, pricing, visiting);
       continue;
     }
-
     if (selection.kind === Kind.INLINE_FRAGMENT) {
-      total += estimate(selection.selectionSet, walk, visiting, defaultListSize, paged);
+      const narrowed = conditionType(selection.typeCondition, type, pricing.schema);
+      total += priceSelections(selection.selectionSet, narrowed, pricing, visiting);
       continue;
     }
-
-    total += 1;
-    if (!selection.selectionSet) continue;
-
+    // A cyclic fragment is unbounded, so fragments cannot bypass the limit.
     const name = selection.name.value;
-    const child = estimate(
-      selection.selectionSet,
-      walk,
-      visiting,
-      defaultListSize,
-      CONNECTIONS.has(name),
-    );
-    total += child * (paged && name === 'items' ? 1 : listMultiplier(selection, defaultListSize));
+    if (visiting.has(name)) return Number.POSITIVE_INFINITY;
+    const fragment = pricing.fragments.get(name);
+    if (!fragment) continue;
+    let cost = pricing.costs.get(name);
+    if (cost === undefined) {
+      const narrowed = conditionType(fragment.typeCondition, type, pricing.schema);
+      cost = priceSelections(
+        fragment.selectionSet,
+        narrowed,
+        pricing,
+        new Set([...visiting, name]),
+      );
+      pricing.costs.set(name, cost);
+    }
+    total += cost;
   }
-
   return total;
 }
 
-/** A literal `limit` is the multiplier; a variable one is worst-cased. */
-function listMultiplier(field: FieldNode, defaultListSize: number): number {
-  const limit = field.arguments?.find((argument) => argument.name.value === 'limit');
-  if (!limit) return isListish(field.name.value) ? defaultListSize : 1;
-  if (limit.value.kind === Kind.INT) return Math.max(1, Number(limit.value.value));
-  return defaultListSize;
+function priceField(
+  field: FieldNode,
+  parent: GraphQLCompositeType | null,
+  pricing: Pricing,
+  visiting: Set<string>,
+): number {
+  if (!field.selectionSet) return 1;
+  const definition =
+    parent && (isObjectType(parent) || isInterfaceType(parent))
+      ? parent.getFields()[field.name.value]
+      : undefined;
+  const named = definition ? getNamedType(definition.type) : undefined;
+  const child = priceSelections(
+    field.selectionSet,
+    named && isCompositeType(named) ? named : null,
+    pricing,
+    visiting,
+  );
+  // A field the schema does not know never executes; pricing it as a list errs high.
+  return (
+    1 + child * (definition ? multiplier(field, definition, pricing) : pricing.defaultListSize)
+  );
 }
 
-/** Root fields whose `limit` sizes their `items`. */
-const CONNECTIONS = new Set(['contentsPage']);
+function multiplier(
+  field: FieldNode,
+  definition: GraphQLField<unknown, unknown>,
+  pricing: Pricing,
+): number {
+  const limitArgument = definition.args.find((argument) => argument.name === 'limit');
+  if (limitArgument) {
+    const limit = limitSent(field, pricing) ?? limitArgument.defaultValue;
+    return typeof limit === 'number' && Number.isInteger(limit)
+      ? Math.max(1, limit)
+      : pricing.defaultListSize;
+  }
+  const { listSize } = definition.extensions as CostExtensions;
+  if (typeof listSize === 'number') return Math.max(1, listSize);
+  if (!isListType(getNullableType(definition.type))) return 1;
+  return hasLeafFieldsOnly(getNamedType(definition.type)) ? 1 : pricing.defaultListSize;
+}
 
-/** Fields known to return lists. */
-function isListish(name: string): boolean {
-  return name === 'items' || name === 'children' || CONNECTIONS.has(name);
+/** The `limit` a field is called with; `undefined` when absent or `null`. */
+function limitSent(field: FieldNode, pricing: Pricing): unknown {
+  const value = field.arguments?.find((argument) => argument.name.value === 'limit')?.value;
+  if (value?.kind === Kind.INT) return Number(value.value);
+  if (value?.kind !== Kind.VARIABLE) return undefined;
+  const name = value.name.value;
+  if (Object.hasOwn(pricing.variables, name)) return pricing.variables[name] ?? undefined;
+  const fallback = pricing.defaults.get(name);
+  return fallback?.kind === Kind.INT ? Number(fallback.value) : undefined;
+}
+
+function conditionType(
+  condition: NamedTypeNode | undefined,
+  type: GraphQLCompositeType | null,
+  schema: GraphQLSchema,
+): GraphQLCompositeType | null {
+  if (!condition) return type;
+  const named = schema.getType(condition.name.value);
+  return named && isCompositeType(named) ? named : null;
+}
+
+const leafOnly = new WeakMap<GraphQLNamedType, boolean>();
+
+/** An object type whose fields are all scalars or enums, like a tag. */
+function hasLeafFieldsOnly(type: GraphQLNamedType): boolean {
+  if (!isObjectType(type)) return false;
+  let known = leafOnly.get(type);
+  if (known === undefined) {
+    known = Object.values(type.getFields()).every((field) => isLeafType(getNamedType(field.type)));
+    leafOnly.set(type, known);
+  }
+  return known;
 }
 
 /** Refuses introspection. Yoga's `graphiql: false` hides the IDE but leaves `__schema` queryable. */

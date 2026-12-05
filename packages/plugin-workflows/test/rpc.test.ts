@@ -15,14 +15,22 @@ let dir: string;
 let api: ManagementRuntime;
 let app: Hono;
 let spaceId: string;
-/** API keys by who holds them: the superadmin, space members by role, a named key. */
-const keys: Record<'owner' | 'admin' | 'editor' | 'viewer' | 'member' | 'shop', string> = {
+/**
+ * API keys by who holds them: the superadmin, space members by role, a named key, and keys of
+ * the superadmin narrowed to editing workflows, with or without publishing one type.
+ */
+const keys: Record<
+  'owner' | 'admin' | 'editor' | 'viewer' | 'member' | 'shop' | 'writer' | 'newsWriter',
+  string
+> = {
   owner: '',
   admin: '',
   editor: '',
   viewer: '',
   member: '',
   shop: '',
+  writer: '',
+  newsWriter: '',
 };
 
 /** Ids the service stubs answer for; nothing looks them up. */
@@ -129,6 +137,13 @@ beforeAll(async () => {
   });
   keys.owner = (await api.apiKeys.issue(owner.id, 'owner')).key;
   keys.shop = (await api.apiKeys.issue(owner.id, 'shop')).key;
+  const editing = ['space:read', 'workflows:read', 'workflows:write'] as const;
+  keys.writer = (await api.apiKeys.issue(owner.id, 'writer', { permissions: [...editing] })).key;
+  keys.newsWriter = (
+    await api.apiKeys.issue(owner.id, 'news writer', {
+      permissions: [...editing, 'content:publish:news'],
+    })
+  ).key;
   for (const role of ['admin', 'editor', 'viewer'] as const) {
     const user = await api.repos.users.create({
       name: role,
@@ -242,6 +257,7 @@ describe('plugins.workflows.create / update', () => {
         // Passed through as written; the service validates it.
         config: { url: 'https://example.test/hook' },
         credentialId: null,
+        signingCredentialId: null,
       },
     ]);
     expect(data.edges).toEqual([
@@ -456,7 +472,8 @@ describe('plugins.workflows versions', () => {
   it('lets a reader see versions and only a writer publish or restore', async () => {
     const page = { items: [{ version: 1 }], total: 1, limit: 10, offset: 0 };
     const versions = stub('versions').mockResolvedValue(page);
-    const version = stub('version').mockResolvedValue({ version: 1 });
+    const version = stub('version').mockResolvedValue({ version: 1, nodes: [] });
+    stub('get').mockResolvedValue({ id: WORKFLOW_ID, nodes: [] });
     const publish = stub('publish').mockResolvedValue({
       workflow: { id: WORKFLOW_ID },
       version: { version: 2 },
@@ -520,5 +537,74 @@ describe('plugins.workflows versions', () => {
       { status: ['failed'], test: false },
       { limit: 10, offset: 20 },
     );
+  });
+});
+
+describe('SEC-M18 a workflow that publishes documents', () => {
+  const writing = (config: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    ...draft(),
+    nodes: [
+      { id: NODE_ID, key: 'write', kind: 'action', action: 'content.create', config, ...extra },
+    ],
+  });
+  const publishing = (typeId: string) => writing({ typeId, publish: true });
+
+  it('is saved only by someone who may publish what it publishes', async () => {
+    stub('create').mockResolvedValue({ id: WORKFLOW_ID });
+    stub('update').mockResolvedValue({ id: WORKFLOW_ID });
+    // `workflows:write` alone publishes nothing.
+    expect(await failure('writer', 'create', publishing('news'))).toMatchObject({
+      code: 'FORBIDDEN',
+      key: 'plugins.workflows.node.content.publishForbidden',
+    });
+    expect(
+      await failure('writer', 'update', { ...publishing('news'), id: WORKFLOW_ID }),
+    ).toMatchObject({ code: 'FORBIDDEN' });
+    // The type it may publish; a type taken from the run needs every type.
+    await invoke('newsWriter', 'create', publishing('news'));
+    expect(await failure('newsWriter', 'create', publishing('events'))).toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    expect(await failure('newsWriter', 'create', publishing(''))).toMatchObject({
+      code: 'FORBIDDEN',
+      key: 'plugins.workflows.node.content.publishAnyType',
+    });
+    await invoke('owner', 'create', publishing(''));
+    // Writing drafts, or a switched-off node, needs nothing more.
+    await invoke('writer', 'create', writing({ typeId: 'news', publish: false }));
+    await invoke(
+      'writer',
+      'create',
+      writing({ typeId: 'news', publish: true }, { enabled: false }),
+    );
+  });
+
+  it('is not made live, copied, restored or imported by someone who may not publish', async () => {
+    const { nodes, spaceId: _spaceId, ...body } = publishing('news');
+    stub('get').mockResolvedValue({ id: WORKFLOW_ID, nodes });
+    stub('version').mockResolvedValue({ version: 1, nodes });
+    stub('publish').mockResolvedValue({ workflow: { id: WORKFLOW_ID }, version: { version: 2 } });
+    stub('duplicate').mockResolvedValue({ id: WORKFLOW_ID });
+    stub('restoreVersion').mockResolvedValue({ id: WORKFLOW_ID });
+    stub('import').mockResolvedValue({ workflow: { id: WORKFLOW_ID }, notes: [] });
+    const target = { spaceId, id: WORKFLOW_ID };
+    const file = { format: 'manablox.workflow', version: 1, workflow: { ...body, nodes } };
+    const calls: Array<[string, unknown]> = [
+      ['publish', target],
+      ['duplicate', target],
+      ['restoreVersion', { ...target, version: 1 }],
+      ['import', { spaceId, file }],
+      // A workflow the file brings along for a call node counts too.
+      [
+        'import',
+        { spaceId, file: { ...file, workflow: { ...body, nodes: [] }, workflows: [{ nodes }] } },
+      ],
+    ];
+    for (const [procedure, input] of calls) {
+      expect(await failure('writer', procedure, input), procedure).toMatchObject({
+        code: 'FORBIDDEN',
+      });
+      await invoke('newsWriter', procedure, input);
+    }
   });
 });

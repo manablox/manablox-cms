@@ -61,7 +61,12 @@ const fieldSpecs = [
     kind: 'keyValue' as const,
     hint: 'The field’s technical name on the left, a template on the right.',
   },
-  { name: 'publish', label: 'Publish it straight away', kind: 'switch' as const },
+  {
+    name: 'publish',
+    label: 'Publish it straight away',
+    kind: 'switch' as const,
+    hint: 'A type under review is sent for approval instead. Saving this needs the right to publish.',
+  },
 ];
 
 /** A document as the AI node outputs it. */
@@ -131,6 +136,53 @@ function fieldValues(ctx: WorkflowActionContext<ContentConfig>): Record<string, 
   return out;
 }
 
+/** What a content node made of the document: published, or waiting for a reviewer. */
+type Saved = Awaited<
+  ReturnType<NonNullable<WorkflowActionContext['services']['content']>['publish']>
+>;
+
+/**
+ * Publishes the document, or for a type under review (with approvals on) asks a reviewer
+ * instead: a workflow publishes nothing review would have stopped (SEC-M18). A request that is
+ * already open stays as it is.
+ */
+async function publishOrAsk(
+  ctx: WorkflowActionContext<ContentConfig>,
+  row: Saved,
+): Promise<{ saved: Saved; review: boolean }> {
+  const scope = workflowScope(ctx);
+  const type = ctx.manablox.contentTypes.get(row.typeId);
+  const reviewed =
+    type.requiresApproval &&
+    (await ctx.manablox.controls.feature(ctx.workflow.spaceId, 'approvals')).enabled;
+  if (!reviewed) return { saved: await requireContent(ctx).publish(scope, row.id), review: false };
+  const approvals = ctx.services.approvals;
+  if (!approvals) {
+    throw ManabloxError.badRequest('plugins.workflows.action.unavailable', { type: 'approvals' });
+  }
+  try {
+    await approvals.request(scope, row.id, null);
+  } catch (error) {
+    if (!ManabloxError.is(error) || error.key !== 'content.approval.alreadyPending') throw error;
+  }
+  return { saved: row, review: true };
+}
+
+/** The node's result for a saved document. */
+function savedResult(
+  verb: 'Created' | 'Updated',
+  { saved, review }: { saved: Saved; review: boolean },
+) {
+  return {
+    kind: 'ok' as const,
+    message: review
+      ? `${verb} "${saved.title}" and asked for its approval`
+      : `${verb} "${saved.title}"`,
+    detail: { id: saved.id, status: saved.status, ...(review ? { approval: 'requested' } : {}) },
+    output: saved,
+  };
+}
+
 function requireContent(ctx: WorkflowActionContext<ContentConfig>) {
   const content = ctx.services.content;
   if (!content)
@@ -195,13 +247,10 @@ export const contentCreateAction = defineWorkflowAction<ContentConfig>({
       ...saveInput(ctx),
       ...(ctx.config.parentId ? { parentId: ctx.render(ctx.config.parentId) } : {}),
     });
-    const saved = ctx.config.publish ? await content.publish(workflowScope(ctx), row.id) : row;
-    return {
-      kind: 'ok',
-      message: `Created "${saved.title}"`,
-      detail: { id: saved.id, status: saved.status },
-      output: saved,
-    };
+    return savedResult(
+      'Created',
+      ctx.config.publish ? await publishOrAsk(ctx, row) : { saved: row, review: false },
+    );
   },
 });
 
@@ -243,12 +292,9 @@ export const contentUpdateAction = defineWorkflowAction<ContentUpdateConfig>({
     if (!id) throw new ManabloxError('plugins.workflows.node.content.idRequired');
 
     const row = await content.update(workflowScope(ctx), id, saveInput(ctx));
-    const saved = ctx.config.publish ? await content.publish(workflowScope(ctx), row.id) : row;
-    return {
-      kind: 'ok',
-      message: `Updated "${saved.title}"`,
-      detail: { id: saved.id, status: saved.status },
-      output: saved,
-    };
+    return savedResult(
+      'Updated',
+      ctx.config.publish ? await publishOrAsk(ctx, row) : { saved: row, review: false },
+    );
   },
 });

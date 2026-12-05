@@ -158,7 +158,9 @@ export class GraphQLTransport implements Transport {
   }
 
   async menu(name: string, options: RequestOptions = {}): Promise<Menu | null> {
-    // The query must name each level; six stays inside the complexity limit.
+    // The query must name each level. Six stay within the default limits of an instance's own
+    // delivery API (depth 12, complexity 5000); a public instance's defaults (depth 8,
+    // complexity 1000) refuse them.
     const entry = (depth: number): string =>
       `id label url target content { ${this.selection(options)} }${depth > 0 ? ` children { ${entry(depth - 1)} }` : ' children { id }'}`;
     const data = await this.query<{ menu: RawGraphQLMenu | null }>(

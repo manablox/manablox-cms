@@ -26,10 +26,13 @@ import {
 } from '../../src/index.js';
 import { httpFormForwarder } from '../../src/server/mode/site-forms.js';
 import { type SiteFormSubmission, signSiteFormType } from '../../src/server/services/site/forms.js';
+import { websiteSiteSecret } from '../../src/server/services/site/options.js';
 import { websiteOf } from '../helpers/runtime.js';
 
 const FORMS_SECRET = 'forms-secret-0123456789abcdef';
 const AUTH_SECRET = 'site-forms-auth-secret';
+/** What the site process signs with; outside production derived from the auth secret. */
+const SITE_SECRET = websiteSiteSecret({}, AUTH_SECRET) as string;
 
 let db: TestDatabase;
 let dir: string;
@@ -480,11 +483,11 @@ describe('site form endpoint', () => {
     expect((await post(path, { ...values, _mb_databag: `${contactTypeId}.forged` })).status).toBe(
       404,
     );
-    const other = signSiteFormType(AUTH_SECRET, `page:${pageTypeId()}:contact`, contactTypeId);
+    const other = signSiteFormType(SITE_SECRET, `page:${pageTypeId()}:contact`, contactTypeId);
     expect((await post(path, { ...values, _mb_databag: other })).status).toBe(404);
 
     forwarded.length = 0;
-    const token = signSiteFormType(AUTH_SECRET, ref, contactTypeId);
+    const token = signSiteFormType(SITE_SECRET, ref, contactTypeId);
     const response = await post(path, { ...values, _mb_databag: token });
     expect(response.status).toBe(200);
     const [sent] = forwarded as [SiteFormSubmission];

@@ -310,6 +310,24 @@ export interface HostSource<R extends HostRow = HostRow> {
   viewFields?(row: R): { locale?: string | null; isPrimary?: boolean };
 }
 
+/** A value from before the rotation, encrypted again for its context; others come back as they are. */
+export type Reseal = (stored: string, context: string) => string;
+
+/**
+ * Values a provider stores with `encryptSecret`, or once stored in plain text: the start counts
+ * those `manablox secrets rotate` still has to handle, and the rotation encrypts them again or
+ * moves them into credentials.
+ */
+export interface SealedDataProvider {
+  /** How many values wait for the rotation (`isLegacySecret`, or plain text). */
+  pending(context: DataProviderContext): Promise<number>;
+  /**
+   * Encrypts each of them again with `reseal` or moves it into a credential, in the caller's
+   * transaction; returns how many.
+   */
+  rotate(context: DataProviderContext, reseal: Reseal): Promise<number>;
+}
+
 /** A provider with its parts typed by row, entry and snapshot data. */
 export interface TypedDataProvider<T extends { id: string }, E, D = unknown> {
   kind: string;
@@ -319,6 +337,7 @@ export interface TypedDataProvider<T extends { id: string }, E, D = unknown> {
   retention?: RetentionDataProvider[];
   counters?: Partial<Record<AnyLimitKey, DataCounter>>;
   hosts?: HostSource;
+  sealed?: SealedDataProvider;
   /** Tags purged with a space's caches, e.g. on a promote or a blocked space. */
   cacheTags?(spaceId: string): string[];
 }
@@ -335,6 +354,7 @@ declare module '@manablox/core' {
      */
     counters?: Partial<Record<AnyLimitKey, DataCounter>>;
     hosts?: HostSource;
+    sealed?: SealedDataProvider;
     cacheTags?(spaceId: string): string[];
   }
 }
