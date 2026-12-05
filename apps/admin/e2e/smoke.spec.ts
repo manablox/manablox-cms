@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { apiUrl, ownFrontend, rpc, signIn } from './support';
+import { adminOrigin, apiUrl, ownFrontend, rpc, signIn } from './support';
 
 /** The release path, from a type to a delivery read. Runs on the instance `install.setup.ts` made. */
 
@@ -33,7 +33,9 @@ test('creates a type and a published document', async ({ page }, info) => {
   await expect(page).toHaveURL(/\/content\/[0-9a-f-]{36}$/);
 
   // Delivery reads the published projection. The instance is unpinned, so the request names the space.
-  const spaces = await page.request.post(`${apiUrl(info)}/api/v1/spaces/list`);
+  const spaces = await page.request.post(`${apiUrl(info)}/api/v1/spaces/list`, {
+    headers: adminOrigin(),
+  });
   expect(spaces.ok()).toBe(true);
   const [space] = (await spaces.json()) as Array<{ id: string; machineName: string }>;
   expect(space?.machineName).toBe('smoke-site');

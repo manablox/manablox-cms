@@ -4,6 +4,7 @@ import {
   type Locator,
   type Page,
   type TestInfo,
+  test,
 } from '@playwright/test';
 
 /** Fixed, not stamped: a retry worker would re-stamp it and the second test would sign in as nobody. */
@@ -21,9 +22,20 @@ export const apiUrl = (info: Info) =>
 export const siteUrl = (info: Info) =>
   String(info.config.metadata.siteUrl ?? 'http://localhost:3506');
 
+/**
+ * The `Origin` header the admin's own pages send. `page.request` carries the session cookie
+ * but no `Origin`, and the API refuses a write with a cookie from an origin it does not know.
+ */
+export const adminOrigin = (): Record<string, string> => ({
+  origin: new URL(String(test.info().project.use.baseURL)).origin,
+});
+
 /** Management RPC call through the browser session. */
 export const rpc = async (page: Page, path: string, input: unknown): Promise<unknown> => {
-  const response = await page.request.post(`/rpc/${path}`, { data: { json: input } });
+  const response = await page.request.post(`/rpc/${path}`, {
+    headers: adminOrigin(),
+    data: { json: input },
+  });
   return ((await response.json()) as { json: unknown }).json;
 };
 
