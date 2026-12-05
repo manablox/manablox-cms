@@ -3,7 +3,7 @@
 All `@manablox/*` packages of this repository share one version number and are released
 together.
 
-## 0.53.0 - 2026-12-??
+## 0.53.0 - 2026-12-05
 
 This release fixes security problems found in a review of Manablox. Upgrade promptly. Read Breaking and Upgrading first: production needs new secrets, and the stored secrets must be encrypted again before the new version starts.
 
