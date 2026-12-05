@@ -271,6 +271,9 @@ describe('config builders', () => {
   it('reads media signing and the transform cache', () => {
     expect(mediaConfigFromEnv({}, full)).toEqual({ signingSecret: 'sign', cachePath: '/data/mc' });
     expect(
+      mediaConfigFromEnv({}, { MEDIA_MAX_IMAGE_PIXELS: '60000000', MEDIA_RENDER_CONCURRENCY: '4' }),
+    ).toMatchObject({ maxImagePixels: 60_000_000, renderConcurrency: 4 });
+    expect(
       mediaConfigFromEnv(
         { cachePathVar: 'PUBLIC_MEDIA_CACHE_PATH', cachePath: './data/media-cache-public' },
         full,

@@ -1,6 +1,13 @@
 import type { AssetRow, UserRow } from '@manablox/db';
 import { absoluteMediaUrl, readImageEdits } from '@manablox/media';
 import type { Builder } from '../builder.js';
+import type { GraphQLContext } from '../context.js';
+
+/** An asset URL as delivered: absolute, and with a grant where the context asks for one. */
+function deliveredUrl(ctx: GraphQLContext, asset: AssetRow, url: string): string {
+  const granted = ctx.mediaGrants ? ctx.media.withGrant(url, asset.id) : url;
+  return absoluteMediaUrl(granted, ctx.manablox.config.server.publicUrl);
+}
 
 /** Asset, tag and user types, shared by every content type. */
 export function defineAssetTypes(builder: Builder) {
@@ -51,8 +58,7 @@ export function defineAssetTypes(builder: Builder) {
       }),
       // Absolute: delivery consumers run on their own origin.
       url: t.string({
-        resolve: (asset, _args, ctx) =>
-          absoluteMediaUrl(ctx.media.urlFor(asset), ctx.manablox.config.server.publicUrl),
+        resolve: (asset, _args, ctx) => deliveredUrl(ctx, asset, ctx.media.urlFor(asset)),
       }),
       tags: t.field({
         type: [tagRef],
@@ -64,10 +70,7 @@ export function defineAssetTypes(builder: Builder) {
           format: t.arg.string({ defaultValue: 'webp' }),
         },
         resolve: (asset, args, ctx) =>
-          absoluteMediaUrl(
-            ctx.media.urlFor(asset, args.preset, args.format ?? 'webp'),
-            ctx.manablox.config.server.publicUrl,
-          ),
+          deliveredUrl(ctx, asset, ctx.media.urlFor(asset, args.preset, args.format ?? 'webp')),
       }),
     }),
   });

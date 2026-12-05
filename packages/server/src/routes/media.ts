@@ -1,11 +1,14 @@
 import type { Readable } from 'node:stream';
+import { can } from '@manablox/auth';
 import { ManabloxError } from '@manablox/core';
 import type { AssetRow } from '@manablox/db';
-import { assetMaxAge, IMMUTABLE_MAX_AGE, isAvailable } from '@manablox/media';
+import { assetMaxAge, IMMUTABLE_MAX_AGE, isAvailable, MEDIA_GRANT_PARAM } from '@manablox/media';
+import { isMissingObject } from '@manablox/storage';
 import { type Context, Hono } from 'hono';
 import type { Runtime } from '../bootstrap.js';
 import { errorResponse, notFoundResponse } from '../errors.js';
 import { matchesEtag } from '../middleware/delivery-cache.js';
+import { principalOnDemand } from '../middleware/principal.js';
 import { served } from '../middleware/served.js';
 import { usageRefusal } from '../middleware/usage-gate.js';
 
@@ -25,6 +28,35 @@ export interface MediaRouteOptions {
   publishedOnly?: boolean;
   /** Per request, for a multi-space instance: the space it may read; `null` answers 404. */
   scope?: (c: Context) => Promise<MediaScope | null>;
+  /**
+   * Lets an asset through that no published document uses, for this request alone: on a
+   * management instance, a grant or a caller who may read it (`editorMediaAccess`). Other
+   * assets get the published check of `publishedOnly`.
+   */
+  unpublished?: (c: Context, asset: AssetRow) => Promise<boolean>;
+}
+
+/**
+ * How an answer may be cached: `public` by shared caches, `no-store` nowhere, `private` by the
+ * caller's browser alone (an editor's view of an unpublished asset).
+ */
+type MediaCache = 'public' | 'no-store' | 'private';
+
+/** How long a browser keeps an editor's copy of an unpublished asset. */
+const PRIVATE_MAX_AGE = 60 * 60;
+
+/**
+ * A management instance's check for an unpublished asset: a live grant for it in the `g`
+ * query, or a caller (session or API key) with `asset:read` in one of the asset's spaces.
+ */
+export function editorMediaAccess(runtime: Runtime) {
+  return async (c: Context, asset: AssetRow): Promise<boolean> => {
+    if (runtime.media.verifyGrant(asset.id, c.req.query(MEDIA_GRANT_PARAM))) return true;
+    const caller = await principalOnDemand(runtime, c);
+    if (!caller) return false;
+    const spaceIds = (await runtime.media.spaceIdsOf([asset.id])).get(asset.id) ?? [];
+    return spaceIds.some((spaceId) => can(caller, spaceId, 'asset:read'));
+  };
 }
 
 export interface MediaScope {
@@ -45,11 +77,11 @@ export function mediaRoutes(runtime: Runtime, options: MediaRouteOptions = {}): 
   const app = new Hono();
   const spaceId = options.spaceId ?? null;
 
-  /** Applies the public-instance restrictions; `private` answers must stay out of shared caches. */
+  /** Applies the published check and the scope's restrictions, and says how to cache. */
   const findAsset = async (
     c: Context,
     assetId: string,
-  ): Promise<{ asset: AssetRow; private: boolean } | null> => {
+  ): Promise<{ asset: AssetRow; cache: MediaCache } | null> => {
     const scope = options.scope ? await options.scope(c) : undefined;
     if (scope === null) return null;
     // Staging answers stay out of shared caches, so an unpublish there takes effect.
@@ -61,20 +93,22 @@ export function mediaRoutes(runtime: Runtime, options: MediaRouteOptions = {}): 
     const asset = await runtime.repos.assets.findById(assetId, within);
     if (!asset) return null;
     c.set('mediaAssetId', asset.id);
-    if (options.publishedOnly) {
-      // Checked per request; assets have no published state of their own.
-      if (!isAvailable(asset)) return null;
+    const shareable: MediaCache = shared ? 'public' : 'no-store';
+    if (!options.publishedOnly && !options.unpublished) return { asset, cache: shareable };
+    // Checked per request; assets have no published state of their own.
+    const available = isAvailable(asset);
+    if (available) {
       const reachable = await runtime.repos.assetUsages.filterPublished(
         [asset.id],
         scope?.stagingId,
       );
-      if (!reachable.has(asset.id)) {
-        const allowed = (await scope?.allows?.(asset)) ?? false;
-        if (!allowed) return null;
-        return { asset, private: allowed === 'private' || !shared };
-      }
+      if (reachable.has(asset.id)) return { asset, cache: shareable };
+      const allowed = (await scope?.allows?.(asset)) ?? false;
+      if (allowed) return { asset, cache: allowed === 'private' ? 'no-store' : shareable };
     }
-    return { asset, private: !shared };
+    // Unpublished or outside its window: an editor's own view.
+    if (await options.unpublished?.(c, asset)) return { asset, cache: 'private' };
+    return null;
   };
 
   /** Media within a space whose bandwidth is used up is refused. */
@@ -127,7 +161,11 @@ export function mediaRoutes(runtime: Runtime, options: MediaRouteOptions = {}): 
     if (refused) return refused;
     const { asset } = found;
 
-    const { body, contentType } = await runtime.media.derive(asset, preset, format);
+    const derived = await withFile(c, runtime, asset, () =>
+      runtime.media.derive(asset, preset, format),
+    );
+    if (derived instanceof Response) return derived;
+    const { body, contentType } = derived;
 
     return new Response(new Uint8Array(body), {
       headers: {
@@ -232,8 +270,10 @@ async function original(
       headers: { 'content-range': `bytes */${size}`, 'cache-control': cacheControl },
     });
   }
-  const stream = await runtime.storage.stream(asset.key, range ?? undefined);
-  const body = await startedStream(stream);
+  const body = await withFile(c, runtime, asset, async () =>
+    startedStream(await runtime.storage.stream(asset.key, range ?? undefined)),
+  );
+  if (body instanceof Response) return body;
   if (!range) {
     return new Response(body, { headers: { ...headers, 'content-length': String(size) } });
   }
@@ -245,6 +285,25 @@ async function original(
       'content-range': `bytes ${range.start}-${range.end}/${size}`,
     },
   });
+}
+
+/**
+ * What `read` gets from the asset's file, or 404 when the file is not in storage: an imported
+ * row whose file stayed behind, or one deleted from the bucket.
+ */
+async function withFile<T>(
+  c: Context,
+  runtime: Runtime,
+  asset: AssetRow,
+  read: () => Promise<T>,
+): Promise<T | Response> {
+  try {
+    return await read();
+  } catch (error) {
+    if (!isMissingObject(error)) throw error;
+    runtime.manablox.logger.warn({ assetId: asset.id, key: asset.key }, 'asset file missing');
+    return notFoundResponse(c, ManabloxError.notFound('asset.notFound', { id: asset.id }));
+  }
 }
 
 /**
@@ -281,8 +340,9 @@ function bytesOf(chunk: unknown): Uint8Array {
 }
 
 /** Immutable for a year, unless a scheduled takedown needs a shorter max-age or it is private. */
-function cacheControl({ asset, private: only }: { asset: AssetRow; private: boolean }): string {
-  if (only) return 'private, no-store';
+function cacheControl({ asset, cache }: { asset: AssetRow; cache: MediaCache }): string {
+  if (cache === 'no-store') return 'private, no-store';
+  if (cache === 'private') return `private, max-age=${PRIVATE_MAX_AGE}`;
   const maxAge = assetMaxAge(asset);
   return maxAge >= IMMUTABLE_MAX_AGE
     ? `public, max-age=${IMMUTABLE_MAX_AGE}, immutable`

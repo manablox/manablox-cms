@@ -24,6 +24,12 @@ export interface GraphQLContext {
   reader: DeliveryReader;
   /** Delivery reads the published projection unless the request is in preview mode. */
   preview: boolean;
+  /**
+   * Asset URLs carry a grant (`g=`): a management instance serves an asset that is not
+   * published in production only to an editor, and a preview or staging page loads it
+   * without the editor's session.
+   */
+  mediaGrants?: boolean;
   /** The space every read stays in; `null` lets a root field's `spaceId` name it, see `anySpace`. */
   spaceId: string | null;
   /**

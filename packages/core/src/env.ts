@@ -152,15 +152,20 @@ export function cacheConfigFromEnv(
 
 /**
  * The media signing secret (`MEDIA_SIGNING_SECRET`; outside production, unset, derived from
- * `AUTH_SECRET`) and transform cache.
+ * `AUTH_SECRET`), transform cache, and the image limits (`MEDIA_MAX_IMAGE_PIXELS`,
+ * `MEDIA_RENDER_CONCURRENCY`).
  */
 export function mediaConfigFromEnv(
   options: { cachePathVar?: string; cachePath?: string } = {},
   env: Env = process.env,
 ): MediaConfig {
   const signingSecret = envOptional('MEDIA_SIGNING_SECRET', env);
+  const maxImagePixels = envOptionalNumber('MEDIA_MAX_IMAGE_PIXELS', env);
+  const renderConcurrency = envOptionalNumber('MEDIA_RENDER_CONCURRENCY', env);
   return {
     ...(signingSecret ? { signingSecret } : {}),
+    ...(maxImagePixels !== undefined ? { maxImagePixels } : {}),
+    ...(renderConcurrency !== undefined ? { renderConcurrency } : {}),
     cachePath: envString(
       options.cachePathVar ?? 'MEDIA_CACHE_PATH',
       options.cachePath ?? './data/media-cache',

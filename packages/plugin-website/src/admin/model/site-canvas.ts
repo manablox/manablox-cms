@@ -24,7 +24,7 @@ import {
   walkNodes,
 } from '@manablox/site';
 import { blockDesignOf } from './block-style';
-import { type CanvasAssets, mediaPath } from './canvas';
+import type { CanvasAssets } from './canvas';
 
 /** Which copy of the stored designs the canvas shows. */
 export type CanvasDesignVariant = 'published' | 'draft';
@@ -165,7 +165,7 @@ export function contentCanvasCss(
     instanceStyles: [...instanceStyles],
     customCss: canvas.customCss,
     fontUrl,
-    assetUrl: (assetId) => `${assets.mediaOrigin}${mediaPath(assetId)}`,
+    assetUrl: assets.imageUrl,
   });
 }
 

@@ -9,7 +9,7 @@ import {
 } from '@manablox/admin-sdk';
 import type { BlockInstanceStyle, SiteAsset, SiteMenu } from '@manablox/site';
 import { computed, ref } from 'vue';
-import { CANVAS_PATH, mediaPath } from './model/canvas';
+import { CANVAS_PATH } from './model/canvas';
 import {
   type CanvasLinkTarget,
   canvasAssetIds,
@@ -26,6 +26,7 @@ import {
 import { toSiteMenu } from './model/site-links';
 import { useCanvasDesigns, useCanvasMenus } from './queries';
 import { useCanvasAssets } from './useCanvasAssets';
+import { grantedMediaUrl } from './useMediaGrants';
 import { useSiteContext } from './useSiteContext';
 
 export interface ContentCanvasOptions {
@@ -137,9 +138,10 @@ export function useContentCanvas(options: ContentCanvasOptions) {
   const assets = computed(() => {
     const out: Record<string, SiteAsset> = {};
     for (const row of assetRows.data.value ?? []) {
-      if (!row) continue;
+      const url = row && grantedMediaUrl(row.id);
+      if (!row || !url) continue;
       out[row.id] = {
-        url: `${window.location.origin}${mediaPath(row.id)}`,
+        url,
         width: row.width,
         height: row.height,
         alt: row.alt,

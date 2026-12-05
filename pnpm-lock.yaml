@@ -1761,6 +1761,9 @@ importers:
       '@manablox/db':
         specifier: workspace:*
         version: link:../db
+      '@manablox/storage':
+        specifier: workspace:*
+        version: link:../storage
       dataloader:
         specifier: 'catalog:'
         version: 2.2.3

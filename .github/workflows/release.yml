@@ -18,18 +18,19 @@ on:
         type: boolean
         default: true
 
+# Read-only; each job adds only what it needs.
 permissions:
-  # What trusted publishing runs on: GitHub mints an OIDC token, npm verifies it against
-  # the trusted publisher configured for each package. No token is stored anywhere.
-  id-token: write
   contents: read
-  # The images go to the GitHub Container Registry.
-  packages: write
 
 jobs:
   publish:
     name: publish to npmjs.com
     runs-on: ubuntu-latest
+    permissions:
+      # What trusted publishing runs on: GitHub mints an OIDC token, npm verifies it against
+      # the trusted publisher configured for each package. No token is stored anywhere.
+      id-token: write
+      contents: read
     # The tests publish.sh runs need the database and the cache, as in ci.yml.
     env:
       DATABASE_URL: postgres://manablox:manablox@localhost:5432/manablox
@@ -115,6 +116,10 @@ jobs:
     name: image - ${{ matrix.image }}
     if: inputs.images
     runs-on: ubuntu-latest
+    # The images go to the GitHub Container Registry.
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:

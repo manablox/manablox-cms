@@ -2,7 +2,6 @@ import type { BlockValue } from '@manablox/core';
 import { type SiteAsset, subFieldsOf } from '@manablox/site';
 import sampleSvg from '../design-sample.svg?raw';
 import type { DesignField } from './bindings';
-import { mediaPath } from './canvas';
 
 /** Asset id of the placeholder picture sample values use. */
 export const SAMPLE_IMAGE_ID = 'mb-sample-image';
@@ -213,7 +212,18 @@ export function assetIdsIn(fields: readonly DesignField[], values: unknown): str
   return [...ids];
 }
 
-/** Render input assets for stored asset ids, served by the admin's media route. */
-export function mediaAssets(ids: readonly string[], origin: string): Record<string, SiteAsset> {
-  return Object.fromEntries(ids.map((id) => [id, { url: `${origin}${mediaPath(id)}` }]));
+/**
+ * Render input assets for stored asset ids, at the URLs `urlOf` gives; an id without one yet
+ * is left out.
+ */
+export function mediaAssets(
+  ids: readonly string[],
+  urlOf: (assetId: string) => string | null,
+): Record<string, SiteAsset> {
+  return Object.fromEntries(
+    ids.flatMap((id) => {
+      const url = urlOf(id);
+      return url ? [[id, { url }]] : [];
+    }),
+  );
 }

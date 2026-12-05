@@ -1,13 +1,13 @@
 import { createReadStream } from 'node:fs';
 import { open, readFile, stat } from 'node:fs/promises';
 import { ManabloxError } from '@manablox/core';
-import { type ArchiveManifest, DEFAULT_ARCHIVE_LIMITS, readManifest } from './archive.js';
+import { type ArchiveManifest, MANIFEST_MAX_BYTES, readManifest } from './archive.js';
 
 /** Zip local file header signature. */
 const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
 
 /** Same limit as the archive manifest; larger JSON would exhaust the heap. */
-const MAX_JSON_BYTES = DEFAULT_ARCHIVE_LIMITS.maxEntryBytes;
+const MAX_JSON_BYTES = MANIFEST_MAX_BYTES;
 
 /** Reads an uploaded export, detecting zip vs JSON from the bytes. `manifest` is set only for a zip. */
 export async function readUploadedExport(

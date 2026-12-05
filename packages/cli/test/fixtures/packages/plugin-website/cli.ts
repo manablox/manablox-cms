@@ -61,7 +61,7 @@ const COMPOSE_SERVICE = `  site:
       migrate: { condition: service_completed_successfully }
 {{#if !byDomain}}
     ports:
-      - '\${SITE_PORT:-__SITE_PORT__}:3200'
+      - '\${BIND_ADDRESS:-127.0.0.1}:\${SITE_PORT:-__SITE_PORT__}:3200'
 {{/if}}
     environment:
       <<: *cms-env
@@ -72,6 +72,8 @@ const COMPOSE_SERVICE = `  site:
       SITE_FORMS_SECRET: \${SITE_FORMS_SECRET:-}
       SITE_SECRET: \${SITE_SECRET:?set SITE_SECRET}
       MEDIA_SIGNING_SECRET: \${MEDIA_SIGNING_SECRET:?set MEDIA_SIGNING_SECRET}
+      MEDIA_MAX_IMAGE_PIXELS: \${MEDIA_MAX_IMAGE_PIXELS:-}
+      MEDIA_RENDER_CONCURRENCY: \${MEDIA_RENDER_CONCURRENCY:-}
 {{#if sqlite}}
     volumes:
       - database:/data/db

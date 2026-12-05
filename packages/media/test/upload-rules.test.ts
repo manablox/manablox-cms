@@ -3,12 +3,14 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import type { ResolvedUploadRules } from '@manablox/core';
+import { crc32, deflateSync } from 'node:zlib';
+import type { MediaConfig, ResolvedUploadRules } from '@manablox/core';
 import type { Manablox } from '@manablox/core/node';
 import type { AssetRow, Repositories } from '@manablox/db';
 import { LocalStorageDriver } from '@manablox/storage';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { RenderSlots } from '../src/render-slots.js';
 import { MediaService } from '../src/service.js';
 import { stageUpload } from '../src/stage.js';
 
@@ -32,6 +34,7 @@ function service(
     space?: Record<string, unknown>;
     maxFileSize?: number;
     allowedMimeTypes?: string[];
+    media?: Partial<MediaConfig>;
   } = {},
 ) {
   const rows = new Map<string, AssetRow>();
@@ -82,6 +85,7 @@ function service(
       cachePath: join(dir, 'cache'),
       presets: { thumb: { width: 10, fit: 'inside' } },
       eager: ['thumb'],
+      ...options.media,
     },
     {
       maxFileSize: options.maxFileSize ?? 100 * MB,
@@ -89,7 +93,7 @@ function service(
       manablox,
     },
   );
-  return { media, rows, variants, put };
+  return { media, rows, variants, put, storage };
 }
 
 const png = (width = 40) =>
@@ -266,5 +270,101 @@ describe('L1 image metadata', () => {
     const body = await photo();
     await media.upload({ spaceId: SPACE, filename: 'beach.jpg', mimeType: 'image/jpeg', body });
     expect(await stored(put)).toBe(body);
+  });
+});
+
+/** A PNG whose header declares `width` x `height`, with a few bytes of image data. */
+function declaredPng(width: number, height: number): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 0, 0, 0, 0], 8);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Buffer.alloc(width + 1))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+describe('SEC-L2 image size', () => {
+  it('refuses an upload whose header declares more pixels than the limit, before storing it', async () => {
+    const { media, put } = service();
+    // 900 megapixels in a few hundred bytes.
+    const bomb = declaredPng(30_000, 30_000);
+    expect(bomb.byteLength).toBeLessThan(1024);
+    const refused = await media
+      .upload({ spaceId: SPACE, filename: 'bomb.png', mimeType: 'image/png', body: bomb })
+      .catch((error: unknown) => error);
+    expect(refused).toMatchObject({
+      key: 'asset.image.tooManyPixels',
+      status: 413,
+      details: [expect.objectContaining({ params: { megapixels: 900, max: 100 } })],
+    });
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('takes the configured limit, and does not render an image stored before it', async () => {
+    const { media, rows, storage } = service({ media: { maxImagePixels: 1000 } });
+    // 40 x 20 is within, 60 x 20 is not.
+    await media.upload({
+      spaceId: SPACE,
+      filename: 'small.png',
+      mimeType: 'image/png',
+      body: await png(),
+    });
+    await expect(
+      media.upload({
+        spaceId: SPACE,
+        filename: 'wide.png',
+        mimeType: 'image/png',
+        body: await png(60),
+      }),
+    ).rejects.toMatchObject({ key: 'asset.image.tooManyPixels' });
+
+    const key = 'assets/s1/older.png';
+    // Stored before the limit was lowered.
+    await storage.put(key, await png(60), { contentType: 'image/png' });
+    const older = {
+      id: 'older',
+      key,
+      mimeType: 'image/png',
+      width: 60,
+      height: 20,
+      meta: {},
+      updatedAt: new Date(),
+    };
+    rows.set('older', older as unknown as AssetRow);
+    await expect(media.derive(older as unknown as AssetRow, 'thumb', 'webp')).rejects.toMatchObject(
+      {
+        key: 'asset.image.tooManyPixels',
+      },
+    );
+  });
+
+  it('renders at most the configured number of images at once', async () => {
+    const slots = new RenderSlots(2);
+    let running = 0;
+    let peak = 0;
+    const work = async () => {
+      running++;
+      peak = Math.max(peak, running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running--;
+    };
+    await Promise.all(Array.from({ length: 7 }, () => slots.run(work)));
+    expect(peak).toBe(2);
+    // A failed render frees its slot too.
+    await expect(slots.run(async () => Promise.reject(new Error('broken')))).rejects.toThrow();
+    await Promise.all(Array.from({ length: 3 }, () => slots.run(work)));
+    expect(running).toBe(0);
   });
 });

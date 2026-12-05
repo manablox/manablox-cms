@@ -5,7 +5,6 @@ import {
   envUploadRules,
   ManabloxError,
   narrowUploadRules,
-  PRIVATE_KEY_PREFIX,
   purgeTags,
   type ResolvedScope,
   type Scope,
@@ -48,6 +47,7 @@ import {
   toExportedRole,
   toExportedSpace,
 } from './format.js';
+import { uploadedAssets } from './import/assets.js';
 import { runImportHooks } from './import/hooks.js';
 import { type ImportPlan, type ImportStep, planSpaceImport } from './import/plan.js';
 import { type ImportFileSource, ImportStaging, type ImportStorage } from './staging.js';
@@ -67,6 +67,13 @@ export interface ImportOptions {
   finished?: ((repos: TransactionRepositories, result: ImportResult) => Promise<void>) | undefined;
   /** Subtracted from what the import counts against each limit, e.g. a space it replaces. */
   limitOffset?: Partial<Record<AnyLimitKey, number>> | undefined;
+  /**
+   * The export came from outside, such as an uploaded file: its assets are stored under new
+   * keys, typed and sized by their files, and an asset id another space holds is not added
+   * (`uploadedAssets`). A snapshot restore leaves it off, since its assets are this
+   * instance's shared rows.
+   */
+  uploaded?: boolean | undefined;
 }
 
 /**
@@ -259,9 +266,8 @@ export class SpaceTransferService {
     selection: TransferSelection = {},
     options: ImportOptions = {},
   ): Promise<ImportResult> {
-    const data = assertExport(payload);
-    const plan = planSpaceImport(this.manablox, data, selection);
-    assertAssetKeys(plan.assets);
+    let data = assertExport(payload);
+    let plan = planSpaceImport(this.manablox, data, selection);
     await this.assertNew(data.space);
     await this.manablox.hooks.run('space:beforeCreate', data.space, {
       manablox: this.manablox,
@@ -269,24 +275,40 @@ export class SpaceTransferService {
     });
     // A new space is in no group, so only the instance's controls apply.
     await this.assertControls(plan, null, options.limitOffset);
-    if (options.files) await this.assertUploadRules(plan.assets);
     await runImportHooks(this.manablox, data.space.id, plan.hookRows);
     for (const { transfer, entries } of plan.plugins) {
       const context = { manablox: this.manablox, repos: this.repos, spaceId: data.space.id };
       await transfer.check?.(context, entries);
-    }
-    for (const note of plan.notes) {
-      this.manablox.logger.warn({ spaceId: data.space.id }, note);
     }
 
     const id = randomUUID();
     const staging = this.storage ? new ImportStaging(this.storage, id) : null;
     if (!staging && options.files) throw new Error('Staging archive files needs storage.');
     try {
-      await staging?.stage(data, options.files, plan.files);
+      const staged =
+        staging && options.files ? await staging.stageFiles(options.files, plan.files) : new Map();
+      let placements = [...plan.files.keys()].flatMap((key) => {
+        const file = staged.get(key);
+        return file ? [{ index: file.index, key, contentType: file.mimeType }] : [];
+      });
+      if (options.uploaded) {
+        const selected = new Set(plan.assets.map((asset) => asset.id));
+        const restored = await uploadedAssets(this.repos, data, selected, staged);
+        data = restored.data;
+        placements = restored.placements;
+        plan = planSpaceImport(this.manablox, data, selection);
+        plan.notes.push(...restored.notes);
+        // Checked again by what the files are, not what the export says they are.
+        await this.assertControls(plan, null, options.limitOffset);
+      }
+      if (options.files) await this.assertUploadRules(plan.assets);
+      await staging?.save(data, placements);
     } catch (error) {
       await staging?.remove().catch(() => {});
       throw error;
+    }
+    for (const note of plan.notes) {
+      this.manablox.logger.warn({ spaceId: data.space.id }, note);
     }
 
     const progress: SpaceImportProgress = {
@@ -535,22 +557,4 @@ function maskParams(params: Record<string, unknown>): Record<string, unknown> {
       typeof value === 'string' ? maskPaths(value) : value,
     ]),
   );
-}
-
-/**
- * Refuses assets whose key points into private storage: the media route would serve a
- * snapshot, deleted file or audit export of another space as the asset's original.
- */
-function assertAssetKeys(assets: ExportedAsset[]): void {
-  const details: ErrorDetail[] = [];
-  for (const [index, asset] of assets.entries()) {
-    if (asset.key.startsWith(PRIVATE_KEY_PREFIX)) {
-      details.push({
-        key: 'asset.key.private',
-        path: ['assets', index],
-        params: { filename: asset.filename },
-      });
-    }
-  }
-  if (details.length) throw ManabloxError.validation(details, 'space.import.assetsRefused');
 }

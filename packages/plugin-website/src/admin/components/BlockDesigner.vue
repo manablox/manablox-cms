@@ -29,6 +29,7 @@ import { useCanvasAssets } from '../useCanvasAssets';
 import type { CanvasPayload } from '../useDesignCanvas';
 import { useDesignDraft } from '../useDesignDraft';
 import { useDesigner } from '../useDesigner';
+import { grantedMediaUrl } from '../useMediaGrants';
 import { useSiteContext } from '../useSiteContext';
 import AiBlockDesignButton from './AiBlockDesignButton.vue';
 import BlockVariantsSection from './BlockVariantsSection.vue';
@@ -136,11 +137,10 @@ const payload = computed<CanvasPayload | null>(() => {
   const current = draft.value;
   const space = spaces.current;
   if (!current || !space || !theme.value || !type.value) return null;
-  const origin = window.location.origin;
   const values =
     sample.value?.block.fields ?? sampleFields(fields.value, spaces.dataKinds[0]?.id ?? null);
   const assets = sample.value
-    ? mediaAssets(assetIdsIn(fields.value, values), origin)
+    ? mediaAssets(assetIdsIn(fields.value, values), (id) => grantedMediaUrl(id))
     : sampleAssets();
   const input = blockCanvasInput({
     typeId: typeId.value,

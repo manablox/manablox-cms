@@ -1,4 +1,4 @@
-import type { CredentialSecret } from '@manablox/core';
+import { CREDENTIAL_KIND_SPECS, type CredentialSecret } from '@manablox/core';
 import { sameSignature, signBody } from '@manablox/core/node';
 import { credentialHeaders } from '@manablox/services';
 import type { WebhookRow } from '../../db/index.js';
@@ -42,10 +42,14 @@ export async function verify(
     return false;
   }
 
+  // An empty secret (an imported slot not filled in yet) would let anyone in.
+  if (!secretsSet(credential)) return false;
+
   switch (webhook.authMode) {
     case 'hmac': {
       const sent = call.headers[webhook.signatureHeader.toLowerCase()];
-      if (!sent) return false;
+      // A credential of another kind has no secret to sign with.
+      if (!sent || !credential.data.secret?.trim()) return false;
       const expected = signatureOf(webhook, credential, call.raw);
       // Accept both bare and prefixed digests; services disagree.
       const bare =
@@ -61,12 +65,24 @@ export async function verify(
       const expected = Object.entries(await credentialHeaders(credential, ctx.fetch));
       return (
         expected.length > 0 &&
-        expected.every(([name, value]) => sameSignature(call.headers[name] ?? '', value))
+        expected.every(([name, value]) => {
+          const sent = call.headers[name];
+          return sent !== undefined && sent !== '' && sameSignature(sent, value);
+        })
       );
     }
     default:
       return false;
   }
+}
+
+/** Whether every secret of the credential holds a value; a free-form one needs at least one. */
+function secretsSet(credential: CredentialSecret): boolean {
+  const fields = CREDENTIAL_KIND_SPECS[credential.kind].fields;
+  const values = fields.length
+    ? fields.filter((field) => field.secret).map((field) => credential.data[field.name])
+    : Object.values(credential.data);
+  return values.length > 0 && values.every((value) => Boolean(value?.trim()));
 }
 
 function signatureOf(webhook: WebhookRow, credential: CredentialSecret, body: string): string {

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import type { Readable } from 'node:stream';
-import { ManabloxError, type MediaPreset, snapshotChanges } from '@manablox/core';
+import { detectMimeType, ManabloxError, type MediaPreset, snapshotChanges } from '@manablox/core';
 import type { AssetRow } from '@manablox/db';
 import { buildStorageKey } from '@manablox/storage';
 import { ASSET_DIFF, type MediaContext } from './context.js';
@@ -12,7 +12,7 @@ import {
   type UploadRules,
   uploadTypeAllowed,
 } from './limits.js';
-import { detectMimeType, IMAGE_FORMATS, probeImage, withoutMetadata } from './transform.js';
+import { IMAGE_FORMATS, imagePixels, probeImage, withoutMetadata } from './transform.js';
 import type { DeriveJob, UploadInput } from './types.js';
 import { VariantRenderer } from './variants.js';
 
@@ -45,12 +45,22 @@ function sourceOf(body: UploadInput['body']): UploadSource {
   };
 }
 
+/** Pixels as megapixels with one decimal, for messages. */
+const megapixels = (pixels: number) => Math.round(pixels / 100_000) / 10;
+
 /** Upload, probing, and on-demand image derivatives. */
 export class AssetUploads {
   private readonly variants: VariantRenderer;
 
   constructor(private readonly ctx: MediaContext) {
-    this.variants = new VariantRenderer(ctx.repos, ctx.storage, ctx.config, ctx.options);
+    this.variants = new VariantRenderer(
+      ctx.repos,
+      ctx.storage,
+      ctx.config,
+      ctx.options,
+      ctx.renders,
+      ctx.maxImagePixels,
+    );
   }
 
   /** The space's upload rules, with the env and control bounds they narrow. */
@@ -82,9 +92,17 @@ export class AssetUploads {
     }
 
     // Trust the bytes, not the client's Content-Type.
-    const detected = await detectMimeType(source.head, input.mimeType);
+    const detected = detectMimeType(source.head, input.mimeType);
     if (!uploadTypeAllowed(detected, rules)) {
       throw ManabloxError.badRequest('asset.mimeType.notAllowed', { mimeType: detected });
+    }
+    // Read from the header: a small file can declare a picture no render survives.
+    const pixels = await imagePixels(source.image, detected);
+    if (pixels !== null && pixels > this.ctx.maxImagePixels) {
+      throw ManabloxError.tooLarge('asset.image.tooManyPixels', {
+        megapixels: megapixels(pixels),
+        max: megapixels(this.ctx.maxImagePixels),
+      });
     }
 
     const manablox = this.ctx.options.manablox;
@@ -137,10 +155,12 @@ export class AssetUploads {
     const space = await this.ctx.repos.spaces.findById(input.spaceId);
     const rewritten = readSpaceAssetSettings(space?.settings)?.keepMetadata
       ? null
-      : await withoutMetadata(source.image, detected).catch((err: unknown) => {
-          this.ctx.logger?.warn({ err, filename }, 'image metadata not removed');
-          return null;
-        });
+      : await this.ctx.renders
+          .run(() => withoutMetadata(source.image, detected, this.ctx.maxImagePixels))
+          .catch((err: unknown) => {
+            this.ctx.logger?.warn({ err, filename }, 'image metadata not removed');
+            return null;
+          });
 
     const key = buildStorageKey(input.spaceId, filename, detected);
     await this.ctx.storage.put(key, rewritten ?? source.open(), { contentType: detected });

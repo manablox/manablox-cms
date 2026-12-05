@@ -58,7 +58,20 @@ export interface MediaConfig {
   eager?: string[];
   signingSecret?: string;
   cachePath?: string;
+  /**
+   * The most pixels (width x height) an image may have: a bigger upload is refused, and an
+   * image stored before is not rendered. `DEFAULT_MAX_IMAGE_PIXELS` by default.
+   */
+  maxImagePixels?: number;
+  /** How many images one process renders at once; the rest wait their turn. Default 2. */
+  renderConcurrency?: number;
 }
+
+/** 100 megapixels: what a medium-format camera takes, a fraction of a decompression bomb. */
+export const DEFAULT_MAX_IMAGE_PIXELS = 100_000_000;
+
+/** Images one process renders at once by default. */
+export const DEFAULT_RENDER_CONCURRENCY = 2;
 
 export const DEFAULT_MEDIA_PRESETS: Record<string, MediaPreset> = {
   thumb: { width: 320, height: 320, fit: 'inside', format: 'webp', quality: 80 },

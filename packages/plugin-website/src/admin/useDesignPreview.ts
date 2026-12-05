@@ -11,7 +11,6 @@ import type {
   ThemeDesign,
 } from '@manablox/site';
 import { computed } from 'vue';
-import { mediaPath } from './model/canvas';
 import { canvasAssetIds } from './model/canvas-fields';
 import { sampleAssets } from './model/sample-data';
 import { contentCanvasCss } from './model/site-canvas';
@@ -20,6 +19,7 @@ import { designPreview } from './model/site-preview';
 import { useCanvasDesigns, useCanvasMenus } from './queries';
 import { useCanvasAssets } from './useCanvasAssets';
 import type { CanvasPayload } from './useDesignCanvas';
+import { grantedMediaUrl } from './useMediaGrants';
 import { useSiteContext } from './useSiteContext';
 
 type Ref<T> = { key: string; design: T };
@@ -104,12 +104,12 @@ export function useDesignPreview(options: DesignPreviewOptions) {
   });
   const assetRows = useAssetsByIds(() => (assetKey.value ? assetKey.value.split(',') : []));
   const assets = computed(() => {
-    const origin = window.location.origin;
     const out: Record<string, SiteAsset> = options.sample() ? sampleAssets() : {};
     for (const row of assetRows.data.value ?? []) {
-      if (!row) continue;
+      const url = row && grantedMediaUrl(row.id);
+      if (!row || !url) continue;
       out[row.id] = {
-        url: `${origin}${mediaPath(row.id)}`,
+        url,
         width: row.width,
         height: row.height,
         alt: row.alt,

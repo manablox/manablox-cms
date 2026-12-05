@@ -52,6 +52,13 @@ scripts/                    lockfile, backup, restore
 
 The admin is served by the `api` process at `/`, same origin as the API, so it needs no
 CORS entry and no proxy rules. Uploads live in the `uploads` volume, mounted read-only into every process that only reads.
+{{#if ports}}
+
+The processes speak plain HTTP, so compose publishes their ports on `BIND_ADDRESS` from
+`.env`, 127.0.0.1 by default: put a proxy that terminates TLS in front of them. Set
+`BIND_ADDRESS` to an address of this host only when that proxy runs on another machine,
+and keep those ports closed to everyone else.
+{{/if}}
 {{#if sqlite}}
 
 The database is SQLite, the only state that matters: the file `manablox.db` in the

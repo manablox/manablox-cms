@@ -34,6 +34,33 @@ const space = (overrides = {}) => ({
   ...overrides,
 });
 
+describe('SEC-L7 spaces.locales', () => {
+  const localesOf = () => {
+    const locales = vi.fn(async () => ({ available: ['en', 'de'], default: 'en' }));
+    return { locales, spaces: { locales } as never };
+  };
+
+  it("answers a space's members only", async () => {
+    const { locales, spaces } = localesOf();
+    const input = { spaceId: ids.space };
+    const anonymous = stubContext({ spaces, principal: null });
+    expect(await failure(invoke(spaceRouter.locales, input, anonymous))).toMatchObject({
+      code: 'UNAUTHORIZED',
+    });
+    const outsider = stubContext({ spaces, principal: principal({ spaces: {} }) });
+    expect(await failure(invoke(spaceRouter.locales, input, outsider))).toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    expect(locales).not.toHaveBeenCalled();
+
+    const member = stubContext({ spaces });
+    expect(await invoke(spaceRouter.locales, input, member)).toEqual({
+      available: ['en', 'de'],
+      default: 'en',
+    });
+  });
+});
+
 describe('spaces.list', () => {
   it('shows a member only their spaces and a superadmin every space', async () => {
     const ctx = stubContext();

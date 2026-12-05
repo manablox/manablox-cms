@@ -1,6 +1,7 @@
 import type { ThemeDesign } from '@manablox/site';
 import { computed, reactive, watch } from 'vue';
 import { type CanvasAssets, fontAssetIds, mediaPath } from './model/canvas';
+import { grantedMediaUrl } from './useMediaGrants';
 
 /** Loaded font files by asset id; shared, since a file never changes under its id. */
 const loaded = reactive(new Map<string, string>());
@@ -29,7 +30,7 @@ async function load(assetId: string): Promise<void> {
 
 /**
  * The canvas's view of the theme's assets: uploaded fonts are fetched from the admin's own
- * media route and inlined, images are linked there.
+ * media route and inlined, images are linked there with a grant.
  */
 export function useCanvasAssets(theme: () => ThemeDesign | null) {
   watch(
@@ -45,7 +46,7 @@ export function useCanvasAssets(theme: () => ThemeDesign | null) {
     const snapshot = new Map(loaded);
     return {
       fontData: (assetId) => snapshot.get(assetId) ?? null,
-      mediaOrigin: window.location.origin,
+      imageUrl: (assetId) => grantedMediaUrl(assetId),
     };
   });
 }

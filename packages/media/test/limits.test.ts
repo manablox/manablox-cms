@@ -1,6 +1,6 @@
+import { detectMimeType } from '@manablox/core';
 import { describe, expect, it } from 'vitest';
 import { mimeTypeAllowed, resolveUploadRules, withinInstance } from '../src/limits.js';
-import { detectMimeType } from '../src/transform.js';
 
 const instance = { allowedMimeTypes: ['image/', 'application/pdf'], maxFileSize: 10_000 };
 const unset = { maxFileSize: null, allowedMimeTypes: null };
@@ -84,8 +84,8 @@ describe('detectMimeType', () => {
   it('knows web fonts by their signature, whatever the browser declared', async () => {
     const woff2 = Buffer.from([0x77, 0x4f, 0x46, 0x32, 0, 1, 0, 0]);
     const woff = Buffer.from([0x77, 0x4f, 0x46, 0x46, 0, 1, 0, 0]);
-    expect(await detectMimeType(woff2, 'application/octet-stream')).toBe('font/woff2');
-    expect(await detectMimeType(woff, '')).toBe('font/woff');
-    expect(await detectMimeType(Buffer.from('plain'), 'font/woff2')).toBe('font/woff2');
+    expect(detectMimeType(woff2, 'application/octet-stream')).toBe('font/woff2');
+    expect(detectMimeType(woff, '')).toBe('font/woff');
+    expect(detectMimeType(Buffer.from('plain'), 'font/woff2')).toBe('font/woff2');
   });
 });

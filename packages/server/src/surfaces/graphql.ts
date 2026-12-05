@@ -376,6 +376,8 @@ function deliveryContext(runtime: Runtime, mode: SurfaceMode): YogaOptions['buil
         touched,
       }),
       preview,
+      // The management `/media` serves only production-published assets to anyone.
+      mediaGrants: !mode.isPublic && !mode.plugin && (preview || stagingIdOf(scope) !== null),
       spaceId,
       anySpace,
       scope,

@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import type { Scope } from '@manablox/core';
 import { workflowsPlugin } from '@manablox/plugin-workflows';
 import { withControls } from '@manablox/services/testing';
@@ -7,6 +7,11 @@ import { webhookRepos } from '../src/server/db/index.js';
 import { bootWebhookServer, type WebhookServer } from './helpers/server.js';
 
 const json = async (response: Response) => (await response.json()) as Record<string, any>;
+
+const PAID = '{"action":"paid"}';
+/** The prefixed SHA-256 signature of `PAID` under `secret`. */
+const signedWith = (secret: string) =>
+  `sha256=${createHmac('sha256', secret).update(PAID).digest('hex')}`;
 
 /** A published, switched-on workflow with one `transform.json` step after the trigger. */
 const shapeGraph = {
@@ -190,6 +195,36 @@ describe('with the workflows plugin', () => {
       });
       expect(forged.status).toBe(401);
       expect((await json(forged)).error).toMatchObject({ key: 'plugins.webhooks.unauthorized' });
+    });
+
+    it('SEC-L5 refuses every call while the credential is an empty slot', async () => {
+      const slot = (kind: 'signing' | 'basic' | 'apiKey', slug: string) =>
+        server.api.credentials.createSlot(
+          spaceId,
+          { id: randomUUID(), name: slug, slug, kind, provider: '' },
+          'import',
+        );
+      const hooks = [
+        { mode: 'hmac', kind: 'signing', headers: { 'x-manablox-signature': signedWith('') } },
+        // An empty user and password.
+        { mode: 'basic', kind: 'basic', headers: { authorization: 'Basic Og==' } },
+        { mode: 'token', kind: 'apiKey', headers: {} },
+      ] as const;
+      for (const { mode, kind, headers } of hooks) {
+        const credential = await slot(kind, `empty-${mode}`);
+        await server.services().webhooks.create(spaceId, {
+          direction: 'incoming',
+          name: `Empty ${mode}`,
+          slug: `empty-${mode}`,
+          auth: { mode, credentialId: credential.id },
+          enabled: true,
+        });
+        const response = await server.call(`/plugins/webhooks/in/${spaceId}/empty-${mode}`, {
+          body: PAID,
+          headers,
+        });
+        expect(response.status, mode).toBe(401);
+      }
     });
 
     it('answers 404 while the plugin is off in the space', async () => {

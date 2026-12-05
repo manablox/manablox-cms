@@ -7,7 +7,7 @@ import {
   SPACE_EXPORT_SECTIONS,
 } from '@manablox/services';
 import { z } from 'zod';
-import { authed, base, scoped, superadminWrite } from '../base.js';
+import { authed, scoped, superadminWrite } from '../base.js';
 import type { RpcContext } from '../context.js';
 import {
   contentTypePlan,
@@ -305,7 +305,7 @@ export const spaceRouter = {
     }),
 
   /** A space's locales. */
-  locales: base
+  locales: scoped('space:read')
     .input(spaceScoped)
     .handler(async ({ input, context }) => context.spaces.locales(input.spaceId)),
 };

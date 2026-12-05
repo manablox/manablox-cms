@@ -32,6 +32,7 @@
     "@manablox/cache": "workspace:*",
     "@manablox/core": "workspace:*",
     "@manablox/db": "workspace:*",
+    "@manablox/storage": "workspace:*",
     "dataloader": "catalog:",
     "nodemailer": "catalog:",
     "web-push": "catalog:"

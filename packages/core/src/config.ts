@@ -17,7 +17,13 @@ import {
   resolveMail,
   validateMailTransport,
 } from './mail-config.js';
-import { DEFAULT_MEDIA_PRESETS, type MediaConfig, type StorageConfig } from './media-config.js';
+import {
+  DEFAULT_MAX_IMAGE_PIXELS,
+  DEFAULT_MEDIA_PRESETS,
+  DEFAULT_RENDER_CONCURRENCY,
+  type MediaConfig,
+  type StorageConfig,
+} from './media-config.js';
 import { type ManabloxPlugin, pluginId } from './plugin.js';
 import { formatDataIssue } from './plugin-blocks.js';
 import { registerPluginCatalogue } from './plugin-catalogue.js';
@@ -293,6 +299,8 @@ export function resolveConfig(config: ManabloxConfig): ResolvedConfig {
       presets: config.media?.presets ?? DEFAULT_MEDIA_PRESETS,
       eager: config.media?.eager ?? ['thumb'],
       cachePath: config.media?.cachePath ?? './data/media-cache',
+      maxImagePixels: config.media?.maxImagePixels ?? DEFAULT_MAX_IMAGE_PIXELS,
+      renderConcurrency: config.media?.renderConcurrency ?? DEFAULT_RENDER_CONCURRENCY,
       ...(config.media?.signingSecret ? { signingSecret: config.media.signingSecret } : {}),
     },
     // Pins the cookie origin; better-auth would otherwise guess it per request.
@@ -511,6 +519,13 @@ export function validateConfig(config: ManabloxConfig): void {
   }
 
   validateMailTransport(config.mail?.transport, collector);
+
+  for (const name of ['maxImagePixels', 'renderConcurrency'] as const) {
+    const value = config.media?.[name];
+    if (value !== undefined && !(Number.isInteger(value) && value > 0)) {
+      collector.add('config.media.limitInvalid', ['media', name], { value });
+    }
+  }
 
   // Browsers refuse credentialed wildcard CORS; fail at boot instead of silently.
   const cors = config.server?.cors;

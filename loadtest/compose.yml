@@ -13,8 +13,10 @@ name: manablox-loadtest
 # `docker compose run` drops the `ports:` mapping otherwise. `run.sh` passes it for you.
 #
 # `host-gateway` makes `host.docker.internal` resolve to the host, so a stack published on
-# localhost is reachable from inside the runner. To hit the dev compose network directly
-# instead, set LOADTEST_NETWORK=manablox-cms-dev_default and use `http://public-api:3001`.
+# localhost is reachable from inside the runner with Docker Desktop. A Linux Docker Engine
+# does not forward ports published on 127.0.0.1, as the dev stack's are, to the runner: join
+# the dev compose network instead, with LOADTEST_NETWORK=manablox-cms-dev_default and
+# `http://public-api:3001`.
 #
 # Optional dashboard: `docker compose --profile dashboard up -d` starts InfluxDB and
 # Grafana on http://localhost:${GRAFANA_PORT:-3300}; the k6 runner then streams metrics
@@ -51,7 +53,7 @@ services:
     <<: *k6
     command: ['run', '/loadtest/scripts/public-api.js']
     ports: &dashboard-port
-      - '${K6_DASHBOARD_PORT:-5665}:5665'
+      - '127.0.0.1:${K6_DASHBOARD_PORT:-5665}:5665'
 
   # ---- optional metrics dashboard ----------------------------------------------------
 
@@ -79,7 +81,7 @@ services:
       GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
       GF_AUTH_DISABLE_LOGIN_FORM: 'true'
     ports:
-      - '${GRAFANA_PORT:-3300}:3000'
+      - '127.0.0.1:${GRAFANA_PORT:-3300}:3000'
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro

@@ -1,9 +1,10 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { MediaConfig, MediaPreset } from '@manablox/core';
+import { ManabloxError, type MediaConfig, type MediaPreset } from '@manablox/core';
 import type { AssetRow, Repositories } from '@manablox/db';
 import { isMissingObject, type StorageDriver } from '@manablox/storage';
 import { readImageEdits } from './edits.js';
+import type { RenderSlots } from './render-slots.js';
 import { renderedSize, transform } from './transform.js';
 import type { MediaServiceOptions } from './types.js';
 
@@ -22,7 +23,22 @@ export class VariantRenderer {
     private readonly storage: StorageDriver,
     private readonly config: MediaConfig,
     private readonly options: MediaServiceOptions,
+    private readonly renders: RenderSlots,
+    private readonly maxPixels: number,
   ) {}
+
+  /** Renders within a slot and the pixel limit; an image stored before the limit is refused. */
+  private draw(asset: AssetRow, source: Buffer, preset: MediaPreset, format: string) {
+    return this.renders
+      .run(() => transform(source, preset, format, readImageEdits(asset.meta), this.maxPixels))
+      .catch((error: unknown) => {
+        if (!(error instanceof Error) || !error.message.includes('pixel limit')) throw error;
+        throw ManabloxError.tooLarge('asset.image.tooManyPixels', {
+          megapixels: Math.round(((asset.width ?? 0) * (asset.height ?? 0)) / 100_000) / 10,
+          max: Math.round(this.maxPixels / 100_000) / 10,
+        });
+      });
+  }
 
   private get logger() {
     return this.options.manablox?.logger;
@@ -73,7 +89,7 @@ export class VariantRenderer {
 
     try {
       const source = await this.storage.get(asset.key);
-      const body = await transform(source, preset, format, readImageEdits(asset.meta));
+      const body = await this.draw(asset, source, preset, format);
       const size = await renderedSize(body);
 
       await this.storage.put(variantKey, body, {
@@ -179,7 +195,7 @@ export class VariantRenderer {
     }
 
     const source = await this.storage.get(asset.key);
-    const body = await transform(source, preset, format, readImageEdits(asset.meta));
+    const body = await this.draw(asset, source, preset, format);
 
     if (dir && file) {
       // Renamed into place so no request reads half a file.

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { defineContentType, definePlugin, ManabloxError } from '@manablox/core';
 import { RoleRepository, TagRepository } from '@manablox/db';
 import { builtinFieldTypes } from '@manablox/fields';
@@ -11,6 +13,8 @@ import { TEST_TYPES } from './helpers/types.js';
 
 let ctx: ServiceContext;
 const storage = memoryStorage();
+/** A file of an archive as the sink reads it. */
+const bytes = (content: string | Buffer) => Readable.from([Buffer.from(content)]);
 /** Keys left in the import staging area. */
 const staged = () =>
   [...storage.objects.keys()].filter((key) => key.startsWith('private/imports/'));
@@ -457,7 +461,7 @@ describe('space transfer', () => {
     expect(liveChanges).toContainEqual({ spaceId: result.spaceId, reason: 'import' });
   });
 
-  it('adds this space to an asset the instance already has, rather than colliding', async () => {
+  it('SEC-L3 leaves out an asset another space holds, rather than sharing it', async () => {
     // Another space still holds the same asset ids.
     const payload = await ctx.spaces.export(ctx.spaceId, { sections: ['assets'] });
     const copy: SpaceExport = {
@@ -466,9 +470,10 @@ describe('space transfer', () => {
     };
     const result = await ctx.spaces.import(copy, ownerId, { sections: ['assets'] });
 
-    expect(result.assets).toBe(1);
+    expect(result.assets).toBe(0);
+    expect(result.notes.join(' ')).toContain(assetId);
     const spaces = (await ctx.repos.assets.listSpaceIdsByAssets([assetId])).get(assetId) ?? [];
-    expect([...spaces].sort()).toEqual([ctx.spaceId, result.spaceId].sort());
+    expect(spaces).toEqual([ctx.spaceId]);
   });
 
   it('lists what the space has to offer a transfer', async () => {
@@ -602,12 +607,12 @@ describe('space transfer', () => {
     const copy = asCopy(await ctx.spaces.export(ctx.spaceId), 'unstaged');
     const key = copy.assets?.[0]?.key as string;
     const failing = vi.spyOn(storage, 'put').mockImplementation(async (target) => {
-      if (target.endsWith(key)) throw new Error('disk full');
+      if (target.includes('/files/')) throw new Error('disk full');
     });
     try {
       await expect(
         ctx.spaces.import(copy, ownerId, undefined, async (sink) => {
-          await sink.put(key, Buffer.from('bytes'), { contentType: 'image/jpeg' });
+          await sink.put(key, bytes('bytes'));
         }),
       ).rejects.toThrow('disk full');
     } finally {
@@ -618,32 +623,101 @@ describe('space transfer', () => {
     expect(staged()).toEqual([]);
   });
 
-  it('stores archive files at their keys once the import finished', async () => {
+  it('stores archive files under keys of the new space once the import finished', async () => {
     const copy = asCopy(await ctx.spaces.export(ctx.spaceId, { sections: ['assets'] }), 'filed');
     const key = copy.assets?.[0]?.key as string;
     const result = await ctx.spaces.import(copy, ownerId, undefined, async (sink) => {
-      await sink.put(key, Buffer.from('bytes'), { contentType: 'image/jpeg' });
-      // Not a restored asset: ignored.
-      await sink.put('stray/file.txt', Buffer.from('x'), { contentType: 'text/plain' });
+      await sink.put(key, bytes('bytes'));
+      // Not a restored asset: read past.
+      await sink.put('stray/file.txt', bytes('x'));
     });
     expect(result.files).toBe(1);
-    expect(storage.objects.get(key)?.toString()).toBe('bytes');
+    const [row] = await ctx.repos.assets.listByIds([copy.assets?.[0]?.id as string]);
+    expect(row?.key.startsWith(`assets/${copy.space.id}/`)).toBe(true);
+    expect(storage.objects.get(row?.key as string)?.toString()).toBe('bytes');
+    expect(storage.objects.has(key)).toBe(false);
     expect(storage.objects.has('stray/file.txt')).toBe(false);
     expect(staged()).toEqual([]);
   });
 
-  it('M13 refuses an asset that points into private storage', async () => {
-    const copy = asCopy(await ctx.spaces.export(ctx.spaceId, { sections: ['assets'] }), 'planted');
-    const [asset] = copy.assets ?? [];
-    if (!asset) throw new Error('no asset exported');
-    for (const key of [`private/snapshots/${ctx.spaceId}/x.json.gz`, 'private/trash/x.json']) {
-      const planted = { ...copy, assets: [{ ...asset, key }] };
-      await expect(ctx.spaces.import(planted, ownerId)).rejects.toMatchObject({
-        key: 'space.import.assetsRefused',
-        details: [expect.objectContaining({ key: 'asset.key.private', path: ['assets', 0] })],
+  describe('SEC-L3 an uploaded export', () => {
+    /** The assets of an import, as stored. */
+    const rowsOf = async (copy: SpaceExport) =>
+      ctx.repos.assets.listByIds((copy.assets ?? []).map((asset) => asset.id));
+
+    it('keys no asset into storage outside the new space', async () => {
+      const copy = asCopy(
+        await ctx.spaces.export(ctx.spaceId, { sections: ['assets'] }),
+        'planted',
+      );
+      const [asset] = copy.assets ?? [];
+      if (!asset) throw new Error('no asset exported');
+      const elsewhere = [
+        `private/snapshots/${ctx.spaceId}/x.json.gz`,
+        `assets/${ctx.spaceId}/2026/01/theirs.png`,
+        `assets/${copy.space.id}/../${ctx.spaceId}/theirs.png`,
+      ];
+      const own = `assets/${copy.space.id}/2026/01/copied-with-the-bucket.png`;
+      const planted = {
+        ...copy,
+        assets: [
+          ...elsewhere.map((key) => ({ ...asset, id: crypto.randomUUID(), key })),
+          { ...asset, id: crypto.randomUUID(), key: own },
+        ],
+      };
+      await ctx.spaces.import(planted, ownerId);
+      const keys = (await rowsOf(planted)).map((row) => row.key);
+      expect(keys).toHaveLength(4);
+      for (const key of keys) expect(key.startsWith(`assets/${copy.space.id}/`)).toBe(true);
+      expect(keys.filter((key) => key.includes('..'))).toEqual([]);
+      // Without a file in the archive, a key in the space's own storage stays.
+      expect(keys).toContain(own);
+    });
+
+    it('takes type, size and checksum from the file, not the export', async () => {
+      const copy = asCopy(
+        await ctx.spaces.export(ctx.spaceId, { sections: ['assets'] }),
+        'retyped',
+      );
+      const [asset] = copy.assets ?? [];
+      if (!asset) throw new Error('no asset exported');
+      const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+      const declared = { ...asset, mimeType: 'text/html', size: 1, checksum: 'forged' };
+      await ctx.spaces.import({ ...copy, assets: [declared] }, ownerId, undefined, async (sink) => {
+        await sink.put(asset.key, bytes(png));
       });
-    }
-    expect(await ctx.repos.spaces.findById(copy.space.id)).toBeNull();
+      const [row] = await rowsOf({ ...copy, assets: [declared] });
+      expect(row).toMatchObject({ mimeType: 'image/png', size: png.length });
+      expect(row?.checksum).toBe(createHash('sha256').update(png).digest('hex'));
+      expect(row?.key).toMatch(/\.png$/);
+      expect(storage.objects.get(row?.key as string)).toEqual(png);
+    });
+
+    it('adds no asset another space holds, and says so', async () => {
+      const copy = asCopy(
+        await ctx.spaces.export(ctx.spaceId, { sections: ['assets'] }),
+        'borrowing',
+      );
+      const [theirs] = (
+        await ctx.repos.assets.page({ spaceId: ctx.spaceId }, { limit: 1, offset: 0 })
+      ).items;
+      const [asset] = copy.assets ?? [];
+      if (!theirs || !asset) throw new Error('no asset');
+      const result = await ctx.spaces.import(
+        { ...copy, assets: [{ ...asset, id: theirs.id, checksum: theirs.checksum }] },
+        ownerId,
+        undefined,
+        async (sink) => {
+          await sink.put(asset.key, bytes('the same bytes or not'));
+        },
+      );
+      expect(await ctx.repos.assets.listSpaceIdsByAssets([theirs.id])).toEqual(
+        new Map([[theirs.id, [ctx.spaceId]]]),
+      );
+      expect(result.notes.join(' ')).toContain(theirs.id);
+      expect(result.files).toBe(0);
+      expect(staged()).toEqual([]);
+    });
   });
 
   it('keeps a space that fails midway as failed and hidden; resume finishes it like a clean import', async () => {

@@ -1,3 +1,4 @@
+import { PassThrough, type Readable } from 'node:stream';
 import { ManabloxError } from '@manablox/core';
 import {
   type ImportFileSink,
@@ -6,7 +7,7 @@ import {
   type SpaceExportSection,
 } from '@manablox/services';
 import type { StorageDriver } from '@manablox/storage';
-import { strFromU8, strToU8, Unzip, UnzipInflate, Zip, ZipDeflate, ZipPassThrough } from 'fflate';
+import { strToU8, Unzip, UnzipInflate, Zip, ZipDeflate, ZipPassThrough } from 'fflate';
 
 /** A space export zip: the JSON manifest first, then every asset file it names. */
 const MANIFEST_NAME = 'space.json';
@@ -31,19 +32,22 @@ export function isArchiveSection(
   return (ARCHIVE_SECTIONS as readonly string[]).includes(value) || kinds.includes(value);
 }
 
-/** Inflation limits per entry and per archive, against zip bombs; entries are buffered whole. */
+/** Inflation limits per entry and per archive, against zip bombs; entries are streamed. */
 export interface ArchiveLimits {
   maxEntryBytes: number;
   maxTotalBytes: number;
 }
 
-export const DEFAULT_ARCHIVE_LIMITS: ArchiveLimits = {
+const DEFAULT_ARCHIVE_LIMITS: ArchiveLimits = {
   maxEntryBytes: 512 * 1024 * 1024,
   maxTotalBytes: 4 * 1024 * 1024 * 1024,
 };
 
-/** Larger manifests are refused before `JSON.parse` exhausts the heap. */
-const MANIFEST_MAX_BYTES = DEFAULT_ARCHIVE_LIMITS.maxEntryBytes;
+/**
+ * The largest manifest or plain JSON export, inflated: it is read whole and parsed, which
+ * takes several times its size in memory.
+ */
+export const MANIFEST_MAX_BYTES = 100 * 1024 * 1024;
 
 /**
  * Streams the manifest, then each asset still in storage (stored, not deflated). Honours
@@ -116,68 +120,101 @@ export function writeArchive(
   return { stream, files };
 }
 
-/** Reads the manifest (the first entry) and stops. */
-export async function readManifest(source: AsyncIterable<Uint8Array>): Promise<ArchiveManifest> {
+/** Reads the manifest (the first entry) and stops; past `maxBytes` inflated it is refused. */
+export async function readManifest(
+  source: AsyncIterable<Uint8Array>,
+  maxBytes: number = MANIFEST_MAX_BYTES,
+): Promise<ArchiveManifest> {
   let manifest: ArchiveManifest | null = null;
   await scanArchive(
     source,
     (name) => {
       if (name !== MANIFEST_NAME) return null;
-      return (bytes) => {
-        manifest = JSON.parse(strFromU8(bytes)) as ArchiveManifest;
-        return Promise.resolve(true);
+      return async (body) => {
+        const chunks: Uint8Array[] = [];
+        for await (const chunk of body) chunks.push(chunk as Uint8Array);
+        try {
+          manifest = JSON.parse(Buffer.from(concat(chunks)).toString('utf8')) as ArchiveManifest;
+        } catch {
+          throw ManabloxError.badRequest('space.import.notAnExport');
+        }
+        return true;
       };
     },
-    { maxEntryBytes: MANIFEST_MAX_BYTES, maxTotalBytes: MANIFEST_MAX_BYTES },
+    { maxEntryBytes: maxBytes, maxTotalBytes: maxBytes },
   );
   if (!manifest) throw ManabloxError.badRequest('space.import.notAnExport');
   return manifest;
 }
 
-/** Stores the files the manifest lists, ignoring others. Returns the count written. */
+/**
+ * Streams the files of the asset `keys` into `sink`, each once, ignoring other entries.
+ * Returns the count handed over.
+ */
 export async function extractFiles(
   source: AsyncIterable<Uint8Array>,
-  contentTypes: Map<string, string>,
-  storage: ImportFileSink,
+  keys: ReadonlySet<string>,
+  sink: ImportFileSink,
   limits: ArchiveLimits = DEFAULT_ARCHIVE_LIMITS,
 ): Promise<number> {
-  let stored = 0;
+  const seen = new Set<string>();
   await scanArchive(
     source,
     (name) => {
       if (!name.startsWith(FILES_PREFIX)) return null;
       const key = name.slice(FILES_PREFIX.length);
-      const contentType = contentTypes.get(key);
-      if (!contentType) return null;
-      return async (bytes) => {
-        await storage.put(key, Buffer.from(bytes), { contentType });
-        stored++;
+      if (!keys.has(key) || seen.has(key)) return null;
+      seen.add(key);
+      return async (body) => {
+        await sink.put(key, body);
         return false;
       };
     },
     limits,
   );
-  return stored;
+  return seen.size;
 }
 
-/** One pass over an archive; `select` picks entries and handles their bytes, `true` stops. */
+/**
+ * One pass over an archive; `select` picks entries and reads each as a stream, `true` stops.
+ * The next archive bytes wait until the entry's reader caught up, so an entry is never held
+ * whole, and a reader that fails ends the pass.
+ */
 async function scanArchive(
   source: AsyncIterable<Uint8Array>,
-  select: (name: string) => ((bytes: Uint8Array) => Promise<boolean>) | null,
+  select: (name: string) => ((body: Readable) => Promise<boolean>) | null,
   limits: ArchiveLimits = DEFAULT_ARCHIVE_LIMITS,
 ): Promise<void> {
-  const ready: Array<{ handle: (bytes: Uint8Array) => Promise<boolean>; bytes: Uint8Array }> = [];
-  let failure: Error | null = null;
+  let failure: unknown = null;
+  let stop = false;
   let total = 0;
+  const reading: Array<Promise<void>> = [];
+  const bodies: PassThrough[] = [];
 
   const unzip = new Unzip((file) => {
     const handle = select(file.name);
     if (!handle) return;
-    const chunks: Uint8Array[] = [];
+    const body = new PassThrough();
+    bodies.push(body);
     let size = 0;
+    reading.push(
+      handle(body).then(
+        (done) => {
+          if (done) stop = true;
+          // What the reader left is read past, so the archive goes on.
+          body.resume();
+        },
+        (error: unknown) => {
+          failure ??= error;
+          body.destroy();
+        },
+      ),
+    );
     file.ondata = (error, chunk, final) => {
+      if (failure || stop) return;
       if (error) {
         failure = error;
+        body.destroy();
         return;
       }
       // Count inflated bytes; header sizes can lie.
@@ -189,29 +226,49 @@ async function scanArchive(
           maxEntryBytes: limits.maxEntryBytes,
           maxTotalBytes: limits.maxTotalBytes,
         });
+        body.destroy();
         return;
       }
-      chunks.push(chunk);
-      if (final) ready.push({ handle, bytes: concat(chunks) });
+      if (chunk.length) body.write(chunk);
+      if (final) body.end();
     };
     file.start();
   });
   unzip.register(UnzipInflate);
 
+  /** Waits until the entry being written drained, or is done with. */
+  const caughtUp = () =>
+    new Promise<void>((resolve) => {
+      const body = bodies.at(-1);
+      if (!body?.writableNeedDrain || body.destroyed) {
+        resolve();
+        return;
+      }
+      const done = () => {
+        body.off('drain', done);
+        body.off('close', done);
+        resolve();
+      };
+      body.on('drain', done);
+      body.on('close', done);
+    });
+
+  /** Ends every reader before a failure is thrown, so none writes after the caller cleaned up. */
+  const fail = async () => {
+    for (const body of bodies) body.destroy();
+    await Promise.allSettled(reading);
+    throw failure;
+  };
+
   for await (const chunk of source) {
     unzip.push(chunk instanceof Uint8Array ? chunk : Buffer.from(chunk), false);
-    if (failure) throw failure;
-    while (ready.length) {
-      const next = ready.shift() as (typeof ready)[number];
-      if (await next.handle(next.bytes)) return;
-    }
+    await caughtUp();
+    if (failure) return fail();
+    if (stop) break;
   }
-  unzip.push(new Uint8Array(0), true);
-  if (failure) throw failure;
-  while (ready.length) {
-    const next = ready.shift() as (typeof ready)[number];
-    if (await next.handle(next.bytes)) return;
-  }
+  if (!stop) unzip.push(new Uint8Array(0), true);
+  await Promise.all(reading);
+  if (failure) return fail();
 }
 
 function concat(chunks: Uint8Array[]): Uint8Array {

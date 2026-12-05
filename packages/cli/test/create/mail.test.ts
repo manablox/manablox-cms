@@ -24,7 +24,7 @@ describe('manablox create: mail', () => {
 
   it('publishes Mailpit next to Postgres and Valkey for local development', async () => {
     const files = await render(options({ preset: 'local', mail: 'mailpit' }));
-    expect(file(files, 'compose.yml')).toContain(`- '\${MAILPIT_PORT:-1025}:1025'`);
+    expect(file(files, 'compose.yml')).toContain(`- '127.0.0.1:\${MAILPIT_PORT:-1025}:1025'`);
     expect(file(files, '.env')).toContain('MAILPIT_HOST=localhost\nMAILPIT_PORT=1025\n');
     expect(file(files, 'README.md')).toContain('<http://localhost:8025>');
   });

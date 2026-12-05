@@ -165,7 +165,10 @@ describe('metering', () => {
       body: PNG,
     });
     const load = async () => {
-      const response = await apiApp.request(`/media/${asset.id}/original`);
+      // Unpublished: with a grant, as the site canvas loads it.
+      const response = await apiApp.request(
+        `/media/${asset.id}/original?${api.media.grant(asset.id)}`,
+      );
       expect(response.status).toBe(200);
       return (await response.arrayBuffer()).byteLength;
     };

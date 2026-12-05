@@ -14,7 +14,7 @@ import {
 
 const ASSETS = {
   fontData: (id: string) => (id === 'a1' ? 'data:font/woff2;base64,AAAA' : null),
-  mediaOrigin: 'http://admin.test',
+  imageUrl: (id: string) => `http://admin.test/media/${id}/original`,
 };
 
 const SPACE = { id: 's1', name: 'Acme', defaultLocale: 'en', locales: ['en', 'de'] };

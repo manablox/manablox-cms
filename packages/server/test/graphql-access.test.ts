@@ -29,6 +29,7 @@ let published: { id: string };
 let draft: { id: string };
 let memo: { id: string };
 let hiddenAsset: string;
+let secondHidden: string;
 let shownAsset: string;
 let otherAsset: string;
 const keys = {} as Record<'super' | 'memberA' | 'memberB' | 'superOnlyB' | 'articlesOnly', string>;
@@ -84,7 +85,7 @@ beforeAll(async () => {
       fieldTypes: builtinFieldTypes,
       logLevel: 'silent',
       storage: { driver: 'local', local: { path: join(dir, 'files') } },
-      server: { adminUrl: ADMIN, rateLimit: false, scopes: ['rpc', 'auth', 'graphql'] },
+      server: { adminUrl: ADMIN, rateLimit: false, scopes: ['rpc', 'auth', 'graphql', 'media'] },
     }),
   );
   app = await createApp(api);
@@ -119,19 +120,24 @@ beforeAll(async () => {
   draft = await document(articleId, 'draft');
   memo = await document(memoId, 'memo');
 
-  const asset = async (spaceId: string, name: string) =>
-    (
-      await api.repos.assets.create({
-        spaceId,
-        driver: 'local',
-        key: `${spaceId}/${name}.txt`,
-        filename: `${name}.txt`,
-        name,
-        mimeType: 'text/plain',
-        size: 4,
-      })
-    ).id;
+  const asset = async (spaceId: string, name: string) => {
+    const key = `${spaceId}/${name}.txt`;
+    await api.storage.put(key, Buffer.from(name.slice(0, 4).padEnd(4)), {
+      contentType: 'text/plain',
+    });
+    const row = await api.repos.assets.create({
+      spaceId,
+      driver: 'local',
+      key,
+      filename: `${name}.txt`,
+      name,
+      mimeType: 'text/plain',
+      size: 4,
+    });
+    return row.id;
+  };
   hiddenAsset = await asset(spaceA, 'hidden');
+  secondHidden = await asset(spaceA, 'second');
   shownAsset = await asset(spaceA, 'shown');
   otherAsset = await asset(spaceB, 'other');
   await api.repos.assetUsages.recordPublished(published.id, spaceA, [shownAsset]);
@@ -315,5 +321,80 @@ describe('SEC-M6 anonymous management GraphQL', () => {
       ),
     );
     expect(fromA.data).toEqual({ shown: { id: shownAsset }, hidden: null, other: null });
+  });
+});
+
+describe('SEC-L8 management media of unpublished assets', () => {
+  const media = (id: string, headers: Record<string, string> = {}, query = '') =>
+    app.request(`/media/${id}/original${query}`, { headers }, freshPeer('203.0.113'));
+  const rpc = (path: string, input: unknown, headers: Record<string, string>) =>
+    app.request(
+      `/rpc/${path}`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify({ json: input }),
+      },
+      freshPeer('203.0.113'),
+    );
+
+  it('serves a published asset to anyone, for shared caches', async () => {
+    const response = await media(shownAsset);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+  });
+
+  it('serves an unpublished one only to a caller who may read it, kept out of shared caches', async () => {
+    for (const headers of [{}, key('memberB'), key('superOnlyB')]) {
+      expect((await media(hiddenAsset, headers)).status).toBe(404);
+    }
+    const session = { cookie: await signIn(ownerEmail), origin: ADMIN };
+    for (const headers of [key('memberA'), key('super'), session]) {
+      const response = await media(hiddenAsset, headers);
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe('hidd');
+      expect(response.headers.get('cache-control')).toBe('private, max-age=3600');
+    }
+  });
+
+  it('serves it with a grant issued for that asset, until the grant ends', async () => {
+    const answer = await rpc(
+      'assets/grants',
+      { spaceId: spaceA, ids: [hiddenAsset, otherAsset] },
+      key('memberA'),
+    );
+    expect(answer.status).toBe(200);
+    const { grants, expiresAt } = (await json(answer)).json;
+    // Only assets of the space.
+    expect(Object.keys(grants)).toEqual([hiddenAsset]);
+    expect(expiresAt).toBeGreaterThan(Date.now() + 4 * 3600_000 - 60_000);
+    expect(
+      (await rpc('assets/grants', { spaceId: spaceA, ids: [hiddenAsset] }, key('memberB'))).status,
+    ).toBe(403);
+
+    const granted = await media(hiddenAsset, {}, `?${grants[hiddenAsset]}`);
+    expect(granted.status).toBe(200);
+    expect(granted.headers.get('cache-control')).toBe('private, max-age=3600');
+    // Not for another asset, not forged, not past its end.
+    expect((await media(secondHidden, {}, `?${grants[hiddenAsset]}`)).status).toBe(404);
+    expect((await media(hiddenAsset, {}, `?g=zzzzzz.${'A'.repeat(32)}`)).status).toBe(404);
+    const ended = api.media.grant(hiddenAsset, Date.now() - 6 * 3600_000) as string;
+    expect((await media(hiddenAsset, {}, `?${ended}`)).status).toBe(404);
+  });
+
+  it('grants the asset URLs of a preview, and none to a production read', async () => {
+    const query = `{ hidden: asset(id: "${hiddenAsset}") { url } shown: asset(id: "${shownAsset}") { url } }`;
+    const previewed = await json(
+      await graphql(query, { ...preview, ...space(spaceA), ...key('memberA') }),
+    );
+    const url = new URL(previewed.data.hidden.url);
+    expect(url.pathname).toBe(`/media/${hiddenAsset}/original`);
+    expect(url.searchParams.get('g')).toBeTruthy();
+    const loaded = await media(hiddenAsset, {}, url.search);
+    expect(loaded.status).toBe(200);
+
+    const live = await json(await graphql(query, space(spaceA)));
+    expect(live.data.hidden).toBeNull();
+    expect(new URL(live.data.shown.url).search).toBe('');
   });
 });

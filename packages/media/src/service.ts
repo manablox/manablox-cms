@@ -5,7 +5,15 @@ import type { AssetSchedule } from './availability.js';
 import { MediaContext } from './context.js';
 import type { UploadRuleSet, UploadRules } from './limits.js';
 import { AssetMetadata } from './metadata.js';
-import { signTransform, transformPath, verifyTransform } from './signing.js';
+import {
+  grantExpiry,
+  MEDIA_GRANT_PARAM,
+  signGrant,
+  signTransform,
+  transformPath,
+  verifyGrant,
+  verifyTransform,
+} from './signing.js';
 import type { DeriveJob, MediaServiceOptions, PresentedAsset, UploadInput } from './types.js';
 import { AssetUploads } from './uploads.js';
 
@@ -116,6 +124,34 @@ export class MediaService {
   /** Sets the availability window; an omitted end is kept, `null` clears it. */
   schedule(spaceId: string, assetId: string, window: AssetSchedule): Promise<AssetRow> {
     return this.metadata.schedule(spaceId, assetId, window);
+  }
+
+  /**
+   * The query (`g=...`) that lets a page without the caller's session load this asset for a
+   * few hours on a management instance, e.g. a canvas or a preview on another origin. `null`
+   * without a signing secret. Issue it only to a caller who may read the asset.
+   */
+  grant(assetId: string, now = Date.now()): string | null {
+    const secret = this.ctx.config.signingSecret;
+    if (!secret) return null;
+    return `${MEDIA_GRANT_PARAM}=${signGrant(secret, assetId, grantExpiry(now))}`;
+  }
+
+  /**
+   * `url` with the asset's grant appended. Unchanged without a signing secret, and for a URL
+   * outside `/media`, such as a public storage bucket's.
+   */
+  withGrant(url: string, assetId: string): string {
+    const grant = url.startsWith('/media/') ? this.grant(assetId) : null;
+    if (!grant) return url;
+    return `${url}${url.includes('?') ? '&' : '?'}${grant}`;
+  }
+
+  /** Whether `token` is a live grant for the asset. */
+  verifyGrant(assetId: string, token: string | undefined): boolean {
+    const secret = this.ctx.config.signingSecret;
+    if (!secret || !token) return false;
+    return verifyGrant(secret, assetId, token);
   }
 
   verify(assetId: string, preset: string, format: string, signature: string | undefined): boolean {

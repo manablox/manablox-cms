@@ -1,8 +1,16 @@
-import { auditor, ManabloxError, type MediaConfig, purgeTags } from '@manablox/core';
+import {
+  auditor,
+  DEFAULT_MAX_IMAGE_PIXELS,
+  DEFAULT_RENDER_CONCURRENCY,
+  ManabloxError,
+  type MediaConfig,
+  purgeTags,
+} from '@manablox/core';
 import type { Manablox } from '@manablox/core/node';
 import type { AssetRow, Repositories } from '@manablox/db';
 import type { StorageDriver } from '@manablox/storage';
 import { AssetOwners } from './owners.js';
+import { RenderSlots } from './render-slots.js';
 import type { MediaServiceOptions } from './types.js';
 
 /** An asset as audited in one of its spaces. */
@@ -17,6 +25,8 @@ export class MediaContext {
   readonly audit;
   /** Owning spaces for metering; forgotten when an asset's spaces change. */
   readonly owners: AssetOwners;
+  /** Every decode and encode of a whole image waits for one. */
+  readonly renders: RenderSlots;
 
   constructor(
     readonly repos: Repositories,
@@ -28,6 +38,12 @@ export class MediaContext {
       meta: (asset) => ({ mimeType: asset.mimeType, filename: asset.filename }),
     });
     this.owners = new AssetOwners((assetId) => repos.assets.ownerSpaceId(assetId));
+    this.renders = new RenderSlots(config.renderConcurrency ?? DEFAULT_RENDER_CONCURRENCY);
+  }
+
+  /** The most pixels an image may have. */
+  get maxImagePixels(): number {
+    return this.config.maxImagePixels ?? DEFAULT_MAX_IMAGE_PIXELS;
   }
 
   get logger(): Manablox['logger'] | undefined {

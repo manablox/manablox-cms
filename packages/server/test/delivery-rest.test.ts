@@ -252,17 +252,43 @@ describe('asset exposure', () => {
     expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
   });
 
+  it('SEC-L3 answers 404 for an asset whose file is not in storage', async () => {
+    // An imported row whose file stayed behind, or a file deleted from the bucket.
+    const { runtime } = stubRuntime({
+      server: { mode: 'public' as const },
+      publicApi: { spaceId: ids.space },
+    });
+    const missing = () =>
+      Promise.reject(Object.assign(new Error('ENOENT: no such file'), { code: 'ENOENT' }));
+    Object.assign(runtime.storage, { stream: missing, get: missing });
+    Object.assign(runtime.media, { derive: missing });
+    await initialised(runtime);
+    const app = await createApp(runtime);
+    for (const path of [`/media/${ids.asset}/original`, `/media/${ids.asset}/thumb.webp?s=x`]) {
+      expect((await get(app, path)).status, path).toBe(404);
+    }
+  });
+
   it('refuses a binary belonging to another space', async () => {
     const { app } = await build();
     expect((await get(app, `/media/${OTHER_SPACE_ASSET_ID}/original`)).status).toBe(404);
   });
 
-  it('serves both from the management instance', async () => {
+  it('SEC-L8 serves a draft from the management instance only with a grant for it', async () => {
     const { runtime } = stubRuntime({});
     await initialised(runtime);
     const app = await createApp(runtime);
-    expect((await get(app, `/media/${ids.asset}/original`)).status).toBe(200);
-    expect((await get(app, `/media/${DRAFT_ASSET_ID}/original`)).status).toBe(200);
+    const published = await get(app, `/media/${ids.asset}/original`);
+    expect(published.status).toBe(200);
+    expect(published.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    expect((await get(app, `/media/${DRAFT_ASSET_ID}/original`)).status).toBe(404);
+    expect((await get(app, `/media/${EXPIRED_ASSET_ID}/original`)).status).toBe(404);
+    expect(
+      (await get(app, `/media/${DRAFT_ASSET_ID}/original?g=granted-${ids.asset}`)).status,
+    ).toBe(404);
+    const granted = await get(app, `/media/${DRAFT_ASSET_ID}/original?g=granted-${DRAFT_ASSET_ID}`);
+    expect(granted.status).toBe(200);
+    expect(granted.headers.get('cache-control')).toBe('private, max-age=3600');
   });
 });
 

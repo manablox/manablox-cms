@@ -17,6 +17,43 @@ export const ACTIVE_MIME_TYPES: readonly string[] = Object.freeze([
 
 export const isActiveMimeType = (mimeType: string): boolean => ACTIVE_MIME_TYPES.includes(mimeType);
 
+/** Bytes this many long cover every signature `detectMimeType` reads. */
+export const MIME_SNIFF_BYTES = 16;
+
+const SIGNATURES: ReadonlyArray<readonly [string, readonly number[]]> = [
+  ['image/png', [0x89, 0x50, 0x4e, 0x47]],
+  ['image/jpeg', [0xff, 0xd8, 0xff]],
+  ['image/gif', [0x47, 0x49, 0x46, 0x38]],
+  ['application/pdf', [0x25, 0x50, 0x44, 0x46]],
+  ['font/woff2', [0x77, 0x4f, 0x46, 0x32]],
+  ['font/woff', [0x77, 0x4f, 0x46, 0x46]],
+];
+
+/** The bytes from `start` to `end` as ASCII. */
+const ascii = (bytes: Uint8Array, start: number, end: number): string =>
+  String.fromCharCode(...bytes.subarray(start, end));
+
+/**
+ * Magic-number sniffing of a file's first bytes for the formats worth trusting; falls back to
+ * the declared type, normalised so the allowlist compares what is stored.
+ */
+export function detectMimeType(head: Uint8Array, declared: string): string {
+  for (const [mimeType, bytes] of SIGNATURES) {
+    if (bytes.every((byte, index) => head[index] === byte)) return mimeType;
+  }
+  // RIFF....WEBP
+  if (ascii(head, 0, 4) === 'RIFF' && ascii(head, 8, 12) === 'WEBP') return 'image/webp';
+  // ISO-BMFF brands: AVIF and HEIC share the ftyp box.
+  if (ascii(head, 4, 8) === 'ftyp') {
+    const brand = ascii(head, 8, 12);
+    if (brand.startsWith('avif')) return 'image/avif';
+    if (brand.startsWith('heic') || brand.startsWith('mif1')) return 'image/heic';
+    if (brand.startsWith('isom') || brand.startsWith('mp4')) return 'video/mp4';
+  }
+  // Unrecognised bytes keep the declared type; the allowlist still applies.
+  return normaliseMimeType(declared);
+}
+
 /** A declared type as compared and stored: lowercase, without parameters. */
 export function normaliseMimeType(declared: string): string {
   const type = declared.split(';')[0]?.trim().toLowerCase() ?? '';

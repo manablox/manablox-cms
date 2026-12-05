@@ -163,7 +163,7 @@ describe('content canvas styles and assets', () => {
     const styles = instanceStylesOf(fields);
     const css = contentCanvasCss(canvas, styles, {
       fontData: () => null,
-      mediaOrigin: 'http://admin.test',
+      imageUrl: (id) => `http://admin.test/media/${id}/original`,
     });
     const name = instanceClass(styles[0]);
     expect(name).toBeTruthy();

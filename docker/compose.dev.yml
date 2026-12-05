@@ -58,7 +58,7 @@ services:
       POSTGRES_USER: manablox
       POSTGRES_PASSWORD: manablox
       POSTGRES_DB: manablox
-    ports: ['5432:5432']
+    ports: ['127.0.0.1:5432:5432']
     volumes:
       - postgres-data:/var/lib/postgresql
     healthcheck:
@@ -69,7 +69,7 @@ services:
 
   valkey:
     image: valkey/valkey:8-alpine
-    ports: ['6379:6379']
+    ports: ['127.0.0.1:6379:6379']
     volumes:
       - valkey-data:/data
     healthcheck:
@@ -80,7 +80,7 @@ services:
 
   mailpit:
     image: axllent/mailpit:latest
-    ports: ['1025:1025', '8025:8025']
+    ports: ['127.0.0.1:1025:1025', '127.0.0.1:8025:8025']
 
   # The local npm registry: `pnpm dev:publish` publishes the `@manablox/*` packages here and
   # the other Manablox repositories install them from it (README.md, "The local registry").
@@ -141,7 +141,7 @@ services:
       CORS_ORIGINS: http://localhost:3002
       # The site process, which the admin frames for the design canvas.
       SITE_URL: http://localhost:3003
-    ports: ['3000:3000']
+    ports: ['127.0.0.1:3000:3000']
     # The admin's Vite proxy is serving long before the API process binds, so without a
     # readiness gate the first request out of a freshly opened admin - creating the very
     # first account - comes back 502. `node -e` rather than curl: the slim image has no
@@ -185,7 +185,7 @@ services:
       <<: *watch-env
       PORT: '3001'
       PUBLIC_URL: http://localhost:3001
-    ports: ['3001:3001']
+    ports: ['127.0.0.1:3001:3001']
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -210,7 +210,7 @@ services:
       PUBLIC_URL: http://localhost:3003
       SITE_EDITOR_ORIGIN: http://localhost:3002
       SITE_FORMS_API_URL: http://api:3000
-    ports: ['3003:3003']
+    ports: ['127.0.0.1:3003:3003']
     healthcheck:
       test:
         - CMD
@@ -236,7 +236,7 @@ services:
     environment:
       <<: *watch-env
       PORT: '3002'
-    ports: ['3002:3002']
+    ports: ['127.0.0.1:3002:3002']
     # Everything the admin does goes through the proxy, so it waits for the API to answer
     # rather than for its container to exist. This is also what holds `dev:up` open until
     # the stack is actually usable.

@@ -1,4 +1,4 @@
-import { type AssetImageEdits, type MediaPreset, normaliseMimeType } from '@manablox/core';
+import type { AssetImageEdits, MediaPreset } from '@manablox/core';
 import sharp, { type Metadata, type Sharp } from 'sharp';
 import { coverWindow, hasAdjustments, rotatedSize } from './edits.js';
 
@@ -13,11 +13,12 @@ export async function transform(
   source: Buffer,
   preset: MediaPreset,
   format: string,
-  edits: AssetImageEdits = {},
+  edits: AssetImageEdits,
+  maxPixels: number,
 ): Promise<Buffer> {
   // `autoOrient` handles EXIF, since sharp allows only one `rotate()`. Sharp always
   // mirrors before turning, matching the editor preview.
-  const pipeline = sharp(source, { failOn: 'error' }).autoOrient();
+  const pipeline = sharp(source, { failOn: 'error', limitInputPixels: maxPixels }).autoOrient();
   if (edits.flipHorizontal) pipeline.flop();
   if (edits.flipVertical) pipeline.flip();
   if (edits.rotate) pipeline.rotate(edits.rotate);
@@ -112,10 +113,24 @@ function applyColour(pipeline: Sharp, edits: AssetImageEdits): void {
   }
 }
 
+/**
+ * The pixels of an image (width x height of its first frame), read from its header without
+ * decoding it; `null` for what sharp cannot read.
+ */
+export async function imagePixels(body: Buffer | string, mimeType: string): Promise<number | null> {
+  if (!mimeType.startsWith('image/')) return null;
+  try {
+    const { width, height } = await sharp(body, { limitInputPixels: false }).metadata();
+    return width && height ? width * height : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function probeImage(body: Buffer | string, mimeType: string) {
   if (!mimeType.startsWith('image/')) return null;
   try {
-    return orientedSize(await sharp(body).metadata());
+    return orientedSize(await sharp(body, { limitInputPixels: false }).metadata());
   } catch {
     // A format sharp cannot read is stored without dimensions.
     return null;
@@ -138,12 +153,15 @@ const REWRITE: Readonly<Record<string, (image: Sharp) => Sharp>> = {
 export async function withoutMetadata(
   body: Buffer | string,
   mimeType: string,
+  maxPixels: number,
 ): Promise<Buffer | null> {
   const write = REWRITE[mimeType];
   if (!write) return null;
-  const meta = await sharp(body).metadata();
+  const meta = await sharp(body, { limitInputPixels: false }).metadata();
   if (!meta.exif && !meta.xmp && !meta.iptc) return null;
-  return write(sharp(body).autoOrient().keepIccProfile()).toBuffer();
+  return write(
+    sharp(body, { limitInputPixels: maxPixels }).autoOrient().keepIccProfile(),
+  ).toBuffer();
 }
 
 /** A rendered variant's stored dimensions. */
@@ -161,41 +179,4 @@ function orientedSize(meta: Metadata): { width: number; height: number } | null 
   return swapped
     ? { width: meta.height, height: meta.width }
     : { width: meta.width, height: meta.height };
-}
-
-/**
- * Magic-number sniffing for the formats worth trusting; falls back to the declared type,
- * normalised so the allowlist compares what is stored.
- */
-export async function detectMimeType(body: Buffer, declared: string): Promise<string> {
-  const signatures: Array<[string, number[]]> = [
-    ['image/png', [0x89, 0x50, 0x4e, 0x47]],
-    ['image/jpeg', [0xff, 0xd8, 0xff]],
-    ['image/gif', [0x47, 0x49, 0x46, 0x38]],
-    ['application/pdf', [0x25, 0x50, 0x44, 0x46]],
-    ['font/woff2', [0x77, 0x4f, 0x46, 0x32]],
-    ['font/woff', [0x77, 0x4f, 0x46, 0x46]],
-  ];
-
-  for (const [mimeType, bytes] of signatures) {
-    if (bytes.every((byte, index) => body[index] === byte)) return mimeType;
-  }
-
-  // RIFF....WEBP
-  if (
-    body.subarray(0, 4).toString('ascii') === 'RIFF' &&
-    body.subarray(8, 12).toString('ascii') === 'WEBP'
-  ) {
-    return 'image/webp';
-  }
-  // ISO-BMFF brands: AVIF and HEIC share the ftyp box.
-  if (body.subarray(4, 8).toString('ascii') === 'ftyp') {
-    const brand = body.subarray(8, 12).toString('ascii');
-    if (brand.startsWith('avif')) return 'image/avif';
-    if (brand.startsWith('heic') || brand.startsWith('mif1')) return 'image/heic';
-    if (brand.startsWith('isom') || brand.startsWith('mp4')) return 'video/mp4';
-  }
-
-  // Unrecognised bytes keep the declared type; the allowlist still applies.
-  return normaliseMimeType(declared);
 }

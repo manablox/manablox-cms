@@ -89,11 +89,11 @@ describe('manablox create: files', () => {
     const files = await render(docker({ proxy: 'none', adminPort: 8080, publicPort: 8081 }));
     expect(files.some((entry) => entry.path === 'caddy/Caddyfile')).toBe(false);
     const compose = file(files, 'compose.yml');
-    expect(compose).toContain(`- '\${ADMIN_PORT:-8080}:3000'`);
-    expect(compose).toContain(`- '\${PUBLIC_PORT:-8081}:3100'`);
+    expect(compose).toContain(`- '\${BIND_ADDRESS:-127.0.0.1}:\${ADMIN_PORT:-8080}:3000'`);
+    expect(compose).toContain(`- '\${BIND_ADDRESS:-127.0.0.1}:\${PUBLIC_PORT:-8081}:3100'`);
     expect(compose).not.toContain('caddy:');
     const env = file(files, '.env');
-    expect(env).toContain('ADMIN_PORT=8080');
+    expect(env).toContain('BIND_ADDRESS=127.0.0.1\nADMIN_PORT=8080');
     expect(env).toContain('PUBLIC_URL=http://localhost:8080');
     expect(env).toContain('PUBLIC_API_URL=http://localhost:8081');
   });
@@ -219,10 +219,34 @@ describe('manablox create: files', () => {
   it('publishes the site port without a proxy', async () => {
     const files = await render(docker({ proxy: 'none' }), { sitePort: 3300 });
     const site = service(file(files, 'compose.yml'), 'site');
-    expect(site).toContain(`- '\${SITE_PORT:-3300}:3200'`);
+    expect(site).toContain(`- '\${BIND_ADDRESS:-127.0.0.1}:\${SITE_PORT:-3300}:3200'`);
     const env = file(files, '.env');
     expect(env).toContain('SITE_PORT=3300');
     expect(env).toContain('SITE_URL=http://localhost:3300');
+  });
+
+  it('SEC-L11 publishes every plain-HTTP port on loopback unless BIND_ADDRESS says otherwise', async () => {
+    /** Each published port mapping of a compose file. */
+    const published = (compose: string) =>
+      [...compose.matchAll(/^\s+ports:\n((?:\s+- .*\n)+)/gm)].flatMap(([, block]) =>
+        (block ?? '')
+          .split('\n')
+          .map((line) => line.trim().replace(/^- /, ''))
+          .filter(Boolean),
+      );
+    const loopback = /^'(127\.0\.0\.1|\$\{BIND_ADDRESS:-127\.0\.0\.1\}):/;
+
+    const byPort = await render(docker({ proxy: 'none', mail: 'mailpit' }), { sitePort: 3300 });
+    const local = await render(options({ preset: 'local', mail: 'mailpit' }));
+    for (const files of [byPort, local]) {
+      const ports = published(file(files, 'compose.yml'));
+      expect(ports.length).toBeGreaterThan(2);
+      for (const port of ports) expect(port).toMatch(loopback);
+    }
+
+    // Behind Caddy only the proxy is published, on every address, for TLS.
+    const proxied = published(file(await render(docker()), 'compose.yml'));
+    expect(proxied).toEqual(["'80:80'", "'443:443'", "'443:443/udp'"]);
   });
 
   it('migrates as the owner role and runs the CMS as the app role', async () => {
@@ -315,8 +339,8 @@ describe('manablox create: files', () => {
     expect(paths).toContain('postgres/init/20-public-role.sh');
 
     const compose = file(files, 'compose.yml');
-    expect(compose).toContain(`- '\${POSTGRES_PORT:-5433}:5432'`);
-    expect(compose).toContain(`- '\${VALKEY_PORT:-6380}:6379'`);
+    expect(compose).toContain(`- '127.0.0.1:\${POSTGRES_PORT:-5433}:5432'`);
+    expect(compose).toContain(`- '127.0.0.1:\${VALKEY_PORT:-6380}:6379'`);
     expect(compose).not.toContain('api:');
     expect(compose).toMatch(/postgres-data:\/var\/lib\/postgresql$/m);
     expect(compose).toContain("'--maxmemory-policy', 'noeviction'");

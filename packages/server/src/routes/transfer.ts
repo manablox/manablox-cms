@@ -91,8 +91,9 @@ export function transferRoutes(runtime: Runtime): Hono {
         manifest && wantFiles
           ? (sink: ImportFileSink) =>
               extractFiles(
-                createReadStream(upload),
-                new Map((manifest.assets ?? []).map((asset) => [asset.key, asset.mimeType])),
+                // Small reads: one inflates to at most about a thousand times its size.
+                createReadStream(upload, { highWaterMark: ARCHIVE_READ_BYTES }),
+                new Set((manifest.assets ?? []).map((asset) => asset.key)),
                 sink,
               )
           : undefined;
@@ -109,6 +110,9 @@ export function transferRoutes(runtime: Runtime): Hono {
 
 /** Upload size cap. */
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
+
+/** How much of the archive is read at a time while its files are extracted. */
+const ARCHIVE_READ_BYTES = 16 * 1024;
 
 /** Passes bytes through, failing once more than `max` have passed. */
 function cappedAt(max: number): Transform {

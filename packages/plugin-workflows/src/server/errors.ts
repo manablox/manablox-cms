@@ -133,6 +133,10 @@ export const workflowErrors: Record<PluginErrorKey, PluginErrorSpec> = {
   'plugins.workflows.node.mail.fromRequired': {
     message: 'The credential has no from address, so give one here.',
   },
+  'plugins.workflows.node.mail.fromInvalid': {
+    message:
+      '"{address}" is not an address to send from: give one as name@example.com or Name <name@example.com>.',
+  },
   'plugins.workflows.run.timeout': { message: 'The run took too long and was stopped.' },
   'plugins.workflows.run.aborted': { message: 'The run was aborted.' },
   'plugins.workflows.run.notActive': { message: 'That run has already ended.' },

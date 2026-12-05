@@ -7,6 +7,7 @@ import {
   ManabloxError,
 } from '@manablox/core';
 import type { AssetRow } from '@manablox/db';
+import { grantExpiry } from '@manablox/media';
 import { z } from 'zod';
 import { scoped } from '../base.js';
 import type { RpcContext } from '../context.js';
@@ -116,6 +117,24 @@ export const assetRouter = {
     .handler(async ({ input, context }) => {
       const rows = await context.media.getMany(input.spaceId, input.ids);
       return present(context, input.spaceId, rows);
+    }),
+
+  /**
+   * Grants (`g=...`) that let a page without this session, such as the site canvas on the
+   * site's origin, load these unpublished assets from `/media` until `expiresAt` (ms). Ids
+   * outside the space are absent.
+   */
+  grants: scoped('asset:read')
+    .input(spaceScoped.extend({ ids: z.array(uuid).max(200) }))
+    .handler(async ({ input, context }) => {
+      const now = Date.now();
+      const rows = await context.media.getMany(input.spaceId, input.ids);
+      const grants: Record<string, string> = {};
+      for (const row of rows) {
+        const grant = context.media.grant(row.id, now);
+        if (grant) grants[row.id] = grant;
+      }
+      return { grants, expiresAt: grantExpiry(now) * 1000 };
     }),
 
   get: scoped('asset:read')

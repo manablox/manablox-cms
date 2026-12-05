@@ -28,8 +28,11 @@ export const hostUrl = (hostname: string, siteUrl?: string | null): string =>
 export interface CanvasAssets {
   /** A loaded font file as a `data:` URL; `null` skips it until it is loaded. */
   fontData: (assetId: string) => string | null;
-  /** Origin of the admin's media route, for images. */
-  mediaOrigin: string;
+  /**
+   * An image's URL on the admin's media route, which the canvas on the site's origin loads
+   * with a grant; `null` skips it until the grant is known.
+   */
+  imageUrl: (assetId: string) => string | null;
 }
 
 /** An asset's original, on the admin's media route. */
@@ -51,8 +54,7 @@ export function compileDraftCss(
     }
     return file.assetId ? assets.fontData(file.assetId) : null;
   };
-  const assetUrl = (assetId: string) => `${assets.mediaOrigin}${mediaPath(assetId)}`;
-  return compileSiteCss({ theme, designs, fontUrl, assetUrl });
+  return compileSiteCss({ theme, designs, fontUrl, assetUrl: assets.imageUrl });
 }
 
 /** Asset ids of a theme's uploaded and downloaded font files. */

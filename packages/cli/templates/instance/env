@@ -63,7 +63,9 @@ PUBLIC_API_URL=__PUBLIC_API_URL__
 # --- Ports and origins -------------------------------------------------------------------
 # The host ports compose publishes, and the origins your proxy serves the processes at.
 # Terminate TLS in the proxy, forward X-Forwarded-Proto and X-Forwarded-Host, and set
-# the origins to what a browser sees.
+# the origins to what a browser sees. The ports speak plain HTTP and are published on
+# BIND_ADDRESS, loopback unless your proxy runs on another machine.
+BIND_ADDRESS=127.0.0.1
 ADMIN_PORT=__ADMIN_PORT__
 PUBLIC_URL=__ADMIN_URL__
 {{#if publicApi}}

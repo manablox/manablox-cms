@@ -13,15 +13,20 @@ we work on a fix, and credit you in the advisory unless you would rather not be 
 Please give us a reasonable time to release the fix before you disclose the problem.
 
 This covers everything in this repository: the `@manablox/*` packages published from it,
-the admin, and the images `ghcr.io/manablox/cms-api` and `ghcr.io/manablox/cms-admin`. A problem in
-the AI or website plugin goes to that plugin's own repository.
+the four first-party plugins (workflows, webhooks, AI and the website designer) among them,
+the admin, and the images `ghcr.io/manablox/cms-api`, `ghcr.io/manablox/cms-admin` and
+`ghcr.io/manablox/site`.
 
 ## Supported versions
 
+Only the newest release line gets security fixes: today that is 0.52.x. Every `@manablox/*`
+package shares the version, so the whole line is supported or none of it.
+
 | Version | Supported |
 | --- | --- |
-| 0.50.x | Yes |
+| newest release (0.52.x) | Yes |
 | older | No |
 
-Fixes are released as a new patch version of the supported line; upgrade to the newest
-patch to get them.
+A fix comes as the next release. Before 1.0 that can be a new minor version when the fix has
+to change behaviour; the changelog then says what to do. Upgrade every package to the newest
+release to get it.

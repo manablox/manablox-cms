@@ -220,8 +220,9 @@ const MESSAGES: Partial<Record<ErrorKey, string>> = {
   'asset.file.required': 'Choose a file to upload.',
   'asset.file.single': 'Upload one file at a time.',
   'asset.tooLarge': 'That file is larger than this space accepts.',
+  'asset.image.tooManyPixels':
+    'That image has {megapixels} megapixels; this instance takes images of up to {max}.',
   'asset.mimeType.notAllowed': 'That file type is not allowed in this space.',
-  'asset.key.private': 'The file {filename} points at storage only the server may read.',
   'apiKey.validation.failed': 'The key could not be issued - see the permissions marked.',
   'role.notFound': 'That role no longer exists.',
   'role.validation.failed': 'The role could not be saved - see the fields marked.',

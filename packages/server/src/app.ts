@@ -17,7 +17,7 @@ import { contentSecurityPolicy } from './middleware/csp.js';
 import { stateGate } from './middleware/state-gate.js';
 import { adminPluginRoutes, adminRoutes, resolveAdminDir } from './routes/admin.js';
 import { healthRoutes } from './routes/health.js';
-import { mediaRoutes } from './routes/media.js';
+import { editorMediaAccess, mediaRoutes } from './routes/media.js';
 import { realtimeRoutes } from './routes/realtime.js';
 import { snapshotRoutes } from './routes/snapshots.js';
 import { transferRoutes } from './routes/transfer.js';
@@ -96,7 +96,8 @@ export async function createApp(runtime: Runtime, options: CreateAppOptions = {}
                   return spaceId ? { spaceId, stagingId: stagingIdOf(publicScopeOf(c)) } : null;
                 },
               }
-            : {},
+            : // Published assets are open by id; the rest only to an editor or with a grant.
+              { unpublished: editorMediaAccess(runtime) },
       ),
     );
   }

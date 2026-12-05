@@ -31,7 +31,8 @@ export async function exportSpace(
 
 /**
  * Restores an export with its ids; the importer becomes owner when the space is created.
- * `files` stages the archive's asset files first.
+ * `files` stages the archive's asset files first. The export counts as uploaded: its assets
+ * get keys of their own and take no asset of another space.
  */
 export async function importSpace(
   ctx: SpaceContext,
@@ -45,6 +46,7 @@ export async function importSpace(
   await ctx.manablox.controls.assertFeature(null, 'transferImport');
   return ctx.transfer.import(payload, ownerId, selection ?? {}, {
     files,
+    uploaded: true,
     created: async (repos, spaceId) => {
       await beforeGrant(ctx, spaceId, ownerId, 'owner', null);
       await repos.users.grant(ownerId, spaceId, 'owner');

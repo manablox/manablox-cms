@@ -20,7 +20,6 @@ describe('SEC-P0-6 procedure guards', () => {
       'contentTypes.fieldTypes',
       'invitations.accept',
       'invitations.preview',
-      'spaces.locales',
       'users.revertEmail',
       'users.setupNeeded',
       'users.verifyEmail',

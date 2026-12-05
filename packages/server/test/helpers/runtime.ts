@@ -300,6 +300,10 @@ export function stubRuntime(config: Partial<ManabloxConfig> = {}): {
     media: {
       urlFor: () => 'https://cdn.test/x',
       verify: () => true,
+      // A stand-in for the signed grant of the media service.
+      verifyGrant: (assetId: string, token: string | undefined) => token === `granted-${assetId}`,
+      spaceIdsOf: async (wanted: string[]) =>
+        new Map(wanted.map((id) => [id, ASSET_SPACES[id] ? [ASSET_SPACES[id]] : []])),
       derive: async () => ({ body: Buffer.from('img'), contentType: 'image/webp' }),
     },
     content: {},

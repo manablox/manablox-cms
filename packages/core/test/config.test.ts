@@ -274,6 +274,29 @@ describe('validateConfig', () => {
       }),
     );
   });
+
+  it('SEC-L2 takes image limits as positive whole numbers, 100 megapixels and 2 renders by default', () => {
+    expect(resolveConfig(base({})).media).toMatchObject({
+      maxImagePixels: 100_000_000,
+      renderConcurrency: 2,
+    });
+    expect(() =>
+      resolveConfig(base({ media: { maxImagePixels: 0, renderConcurrency: 1.5 } })),
+    ).toThrow(
+      expect.objectContaining({
+        details: [
+          expect.objectContaining({
+            key: 'config.media.limitInvalid',
+            path: ['media', 'maxImagePixels'],
+          }),
+          expect.objectContaining({
+            key: 'config.media.limitInvalid',
+            path: ['media', 'renderConcurrency'],
+          }),
+        ],
+      }),
+    );
+  });
 });
 
 describe('SEC-M9 secrets in production', () => {

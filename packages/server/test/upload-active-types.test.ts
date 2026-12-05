@@ -33,6 +33,9 @@ const upload = async (bytes: Buffer, name: string, type: string) => {
 };
 
 const SANDBOX = "sandbox; default-src 'none'";
+/** An uploaded original, as the uploader; it is not published. */
+const served = (id: string) =>
+  app.request(`/media/${id}/original`, { headers: { 'x-api-key': apiKey } });
 const SVG = Buffer.from(
   '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(document.domain)</script></svg>',
 );
@@ -126,7 +129,7 @@ describe('SEC-P1-2 uploads a browser would run', () => {
     const asset = await json(response);
     expect(asset.mimeType).toBe('image/svg+xml');
 
-    const original = await app.request(`/media/${asset.id}/original`);
+    const original = await served(asset.id);
     expect(original.status).toBe(200);
     expect(original.headers.get('content-type')).toBe('image/svg+xml');
     expect(original.headers.get('content-disposition')).toMatch(/^attachment; filename=/);
@@ -136,7 +139,7 @@ describe('SEC-P1-2 uploads a browser would run', () => {
 
   it('shows raster images inline, still sandboxed', async () => {
     const asset = await json(await upload(png(), 'red.png', 'image/png'));
-    const original = await app.request(`/media/${asset.id}/original`);
+    const original = await served(asset.id);
     expect(original.headers.get('content-disposition')).toMatch(/^inline; filename=/);
     expect(original.headers.get('content-security-policy')).toBe(SANDBOX);
     expect(original.headers.get('x-content-type-options')).toBe('nosniff');
@@ -144,7 +147,7 @@ describe('SEC-P1-2 uploads a browser would run', () => {
 
   it('downloads plain text rather than showing it', async () => {
     const asset = await json(await upload(Buffer.from('notes'), 'notes.txt', 'text/plain'));
-    const original = await app.request(`/media/${asset.id}/original`);
+    const original = await served(asset.id);
     expect(original.headers.get('content-disposition')).toMatch(/^attachment; filename=/);
   });
 });

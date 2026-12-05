@@ -106,8 +106,9 @@ export const mailSendAction = defineWorkflowAction<SendMailConfig>({
   execute: async (ctx: WorkflowActionContext<SendMailConfig>) => {
     const credential = ctx.credential;
     if (!credential?.data.url) throw new ManabloxError('mail.notConfigured');
-    const from = ctx.render(ctx.config.from).trim() || credential.data.from || '';
-    if (!from) throw new ManabloxError('plugins.workflows.node.mail.fromRequired');
+    const given = ctx.render(ctx.config.from).trim() || credential.data.from || '';
+    if (!given) throw new ManabloxError('plugins.workflows.node.mail.fromRequired');
+    const from = senderOf(given);
 
     const to = addresses(ctx, ctx.config.to);
     if (to.length === 0) throw noRecipient();
@@ -162,7 +163,8 @@ export const gmailSendAction = defineWorkflowAction<SendMailConfig>({
   execute: async (ctx: WorkflowActionContext<SendMailConfig>) => {
     const credential = ctx.credential;
     if (!credential) throw new ManabloxError('plugins.workflows.action.credentialRequired');
-    const from = ctx.render(ctx.config.from).trim() || credential.data.from || 'me';
+    const given = ctx.render(ctx.config.from).trim() || credential.data.from || '';
+    const from = given ? senderHeader(senderOf(given)) : 'me';
 
     const to = addresses(ctx, ctx.config.to);
     if (to.length === 0) throw noRecipient();
@@ -234,6 +236,33 @@ async function smtpTransportOptions(
     ...(smtp.auth ? { auth: smtp.auth } : {}),
     ...(address && !isIP(smtp.host) ? { servername: smtp.host } : {}),
   };
+}
+
+/**
+ * The From address as given: a bare address or `Name <address>`. Anything else is refused, a
+ * line break above all, which would add headers of the sender's choosing (SEC-L6).
+ */
+function senderOf(value: string): { name: string; address: string } {
+  const named = /^([^<>]*)<([^<>]*)>$/.exec(value);
+  const name = named?.[1]?.trim() ?? '';
+  const address = (named?.[2] ?? value).trim();
+  if (!isEmailAddress(address) || /[\r\n]/.test(name)) {
+    throw new RunError(
+      'plugins.workflows.node.mail.fromInvalid',
+      { address: value },
+      `${JSON.stringify(value)} is not an address to send from.`,
+    );
+  }
+  return { name, address };
+}
+
+/** A sender as a header value: the name quoted, or encoded when it is not ASCII. */
+function senderHeader({ name, address }: { name: string; address: string }): string {
+  if (!name) return address;
+  const phrase = /[^\x20-\x7e]/.test(name)
+    ? encodeHeader(name)
+    : `"${name.replace(/["\\]/g, '\\$&')}"`;
+  return `${phrase} <${address}>`;
 }
 
 /** Encodes a non-ASCII subject as RFC 2047 base64. */

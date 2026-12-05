@@ -234,8 +234,10 @@ for anything beyond `smoke`. Its thresholds are `SITE_P95_MS`, `SITE_P99_MS` and
 ## Reaching the targets
 
 By default the runner is on its own network and reaches the host as
-`host.docker.internal`. To join an existing Docker network instead, set
-`LOADTEST_NETWORK`; `run.sh` then adds `compose.network.yml`:
+`host.docker.internal`. The dev stack publishes its ports on 127.0.0.1 only: Docker
+Desktop still forwards them to the runner, a Linux Docker Engine does not. To join an
+existing Docker network instead, set `LOADTEST_NETWORK`; `run.sh` then adds
+`compose.network.yml`:
 
 ```sh
 LOADTEST_NETWORK=manablox-cms-dev_default ./run.sh api load

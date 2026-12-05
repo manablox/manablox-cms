@@ -2251,10 +2251,10 @@ export declare function useAssetsPaged(search: MaybeRefOrGetter<string>, options
         meta: Record<string, unknown>;
         updatedAt: Date;
         createdAt: Date;
+        mimeType: string;
         driver: string;
         duration: number | null;
         filename: string;
-        mimeType: string;
         size: number;
         checksum: string | null;
         alt: string | null;
@@ -2288,10 +2288,10 @@ export declare function useAssetsByIds(ids: MaybeRefOrGetter<readonly string[]>,
     meta: Record<string, unknown>;
     updatedAt: Date;
     createdAt: Date;
+    mimeType: string;
     driver: string;
     duration: number | null;
     filename: string;
-    mimeType: string;
     size: number;
     checksum: string | null;
     alt: string | null;
@@ -2392,10 +2392,10 @@ export declare const assets: {
         meta: Record<string, unknown>;
         updatedAt: Date;
         createdAt: Date;
+        mimeType: string;
         driver: string;
         duration: number | null;
         filename: string;
-        mimeType: string;
         size: number;
         checksum: string | null;
         alt: string | null;

@@ -73,6 +73,23 @@ export function principal(
 }
 
 /**
+ * The caller, for a route that needs one only sometimes and so mounts no `principal()`. A
+ * refused API key counts against its address as there; past the limit this throws the 429.
+ */
+export async function principalOnDemand(
+  runtime: PrincipalRuntime,
+  c: Context,
+): Promise<Principal | null> {
+  try {
+    return await resolveRequestPrincipal(runtime, c.req.raw.headers);
+  } catch (error) {
+    const decision = await refusedKeyDecision(runtime, c, error);
+    if (decision) throw rateLimitExceeded(decision.rule, decision.retryAfter);
+    throw error;
+  }
+}
+
+/**
  * A refused API key counts against its address (`rateLimitRefusedKey`), since the global
  * limiter counted it under a key of its own. Answers 429 past the limit, else nothing: the
  * refusal itself goes on as 401.
@@ -82,6 +99,16 @@ async function refusedKeyLimit(
   c: Context,
   error: unknown,
 ): Promise<Response | undefined> {
+  const decision = await refusedKeyDecision(runtime, c, error);
+  if (!decision) return undefined;
+  return withRateLimitHeaders(
+    errorResponse(c, rateLimitExceeded(decision.rule, decision.retryAfter)),
+    decision,
+  );
+}
+
+/** The refused key's count when it is past the limit, else nothing. */
+async function refusedKeyDecision(runtime: PrincipalRuntime, c: Context, error: unknown) {
   if (!ManabloxError.is(error) || error.key !== 'auth.apiKey.invalid') return undefined;
   const limit = c.get('rateLimitRefusedKey');
   if (!limit || !runtime.manablox) return undefined;
@@ -89,10 +116,7 @@ async function refusedKeyLimit(
     { rule: limit.rule, key: `ip:${clientIp(c)}`, fallback: limit.fallback },
   ]);
   if (!decision || decision.allowed) return undefined;
-  return withRateLimitHeaders(
-    errorResponse(c, rateLimitExceeded(decision.rule, decision.retryAfter)),
-    decision,
-  );
+  return decision;
 }
 
 /** The rule the global limiter deferred, counted per user, else per IP. */
