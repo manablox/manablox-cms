@@ -258,6 +258,7 @@ describe('plugins.workflows.create / update', () => {
         config: { url: 'https://example.test/hook' },
         credentialId: null,
         signingCredentialId: null,
+        headersCredentialId: null,
       },
     ]);
     expect(data.edges).toEqual([

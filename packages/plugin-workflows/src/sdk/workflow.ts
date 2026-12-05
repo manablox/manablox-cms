@@ -201,6 +201,8 @@ export interface WorkflowActionNode extends WorkflowNodeBase {
   credentialId: string | null;
   /** A `signing` credential the action signs what it sends with, when it takes one. */
   signingCredentialId: string | null;
+  /** A `headers` credential whose headers go on what the action sends, when it takes one. */
+  headersCredentialId: string | null;
 }
 
 export interface WorkflowConditionRule {

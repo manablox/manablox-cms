@@ -70,9 +70,9 @@ export interface WorkflowTemplateField {
 /** An id on a node that points at another record of the space. */
 export interface WorkflowNodeIdRef {
   kind: 'credential' | 'workflow';
-  field: 'credentialId' | 'signingCredentialId' | 'workflowId';
+  field: 'credentialId' | 'signingCredentialId' | 'headersCredentialId' | 'workflowId';
   /** What a designed or coded step names the record under. */
-  step: 'credential' | 'signingCredential' | 'workflow';
+  step: 'credential' | 'signingCredential' | 'headersCredential' | 'workflow';
   id: string | null;
 }
 
@@ -241,6 +241,12 @@ export const WORKFLOW_NODE_SPECS: { [K in WorkflowNodeKind]: WorkflowNodeSpec<K>
         step: 'signingCredential',
         id: node.signingCredentialId,
       },
+      {
+        kind: 'credential',
+        field: 'headersCredentialId',
+        step: 'headersCredential',
+        id: node.headersCredentialId,
+      },
     ],
     check: noCheck,
     read: (raw) => ({
@@ -248,10 +254,11 @@ export const WORKFLOW_NODE_SPECS: { [K in WorkflowNodeKind]: WorkflowNodeSpec<K>
       config: record(raw.config),
       credentialId: str(raw.credentialId) || null,
       signingCredentialId: str(raw.signingCredentialId) || null,
+      headersCredentialId: str(raw.headersCredentialId) || null,
     }),
     design: {
       fields:
-        '"action": "<action type>", "config": {<the action\'s fields>}, "credential": "<credential name or null>", "signingCredential": "<signing credential name or null, for an action that signs>"',
+        '"action": "<action type>", "config": {<the action\'s fields>}, "credential": "<credential name or null>", "signingCredential": "<signing credential name or null, for an action that signs>", "headersCredential": "<request headers credential name or null, for an action that sends requests>"',
       hint: 'runs an action; leaves by "ok" when it succeeded and by "error" when it failed.',
     },
   },

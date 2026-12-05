@@ -208,12 +208,18 @@ function resolveRef(
       ? action?.signing
         ? ['signing']
         : []
-      : action?.credential?.kinds;
+      : ref.field === 'headersCredentialId'
+        ? action?.requestHeaders
+          ? ['headers']
+          : []
+        : action?.credential?.kinds;
   if (kinds && !kinds.includes(credential.kind)) {
     problems.push(
       kinds.length
         ? `Step "${key}" names the credential "${raw}", a ${credential.kind} credential; the action takes ${kinds.join(' or ')}.`
-        : `Step "${key}" names a signing credential, but its action signs nothing.`,
+        : ref.field === 'headersCredentialId'
+          ? `Step "${key}" names a request headers credential, but its action sends no requests.`
+          : `Step "${key}" names a signing credential, but its action signs nothing.`,
     );
     return null;
   }

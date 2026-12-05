@@ -24,6 +24,9 @@ export const webhookErrors: Record<PluginErrorKey, PluginErrorSpec> = {
   'plugins.webhooks.auth.credentialRequired': {
     message: 'This way of authenticating needs a credential.',
   },
+  'plugins.webhooks.auth.credentialEmpty': {
+    message: 'The credential has no secret yet; fill it in before this webhook can send.',
+  },
   'plugins.webhooks.auth.credentialKind': {
     message: 'That credential is the wrong kind for this way of authenticating.',
   },

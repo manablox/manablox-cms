@@ -150,7 +150,12 @@ function describeAction(action: WorkflowActionMeta): string {
     (action.credential
       ? ` Credential: ${action.credential.required ? 'required' : 'optional'}, of kind ${action.credential.kinds.join(' or ')}.`
       : '') +
-    (action.signing ? ' Signing credential: optional, of kind signing ("signingCredential").' : '');
+    (action.signing
+      ? ' Signing credential: optional, of kind signing ("signingCredential").'
+      : '') +
+    (action.requestHeaders
+      ? ' Request headers credential: optional, of kind headers ("headersCredential").'
+      : '');
   const outputs = action.outputPaths.length
     ? ` Outputs: ${action.outputPaths.map((path) => path.path).join(', ')}.`
     : '';

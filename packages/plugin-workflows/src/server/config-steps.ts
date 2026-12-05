@@ -211,7 +211,14 @@ function nodeStep(
       const signing = node.signingCredentialId
         ? options.credentialSlug(node.signingCredentialId)
         : null;
-      if ((node.credentialId && !credential) || (node.signingCredentialId && !signing)) {
+      const requestHeaders = node.headersCredentialId
+        ? options.credentialSlug(node.headersCredentialId)
+        : null;
+      if (
+        (node.credentialId && !credential) ||
+        (node.signingCredentialId && !signing) ||
+        (node.headersCredentialId && !requestHeaders)
+      ) {
         unexpressed.push(`step ${base.key} uses a credential this space no longer has`);
       }
       return {
@@ -220,6 +227,7 @@ function nodeStep(
         ...(Object.keys(node.config).length ? { config: options.deref(node.config) } : {}),
         ...(credential ? { credential } : {}),
         ...(signing ? { signingCredential: signing } : {}),
+        ...(requestHeaders ? { headersCredential: requestHeaders } : {}),
         ...branches,
         ...(node.continueOnError ? { continueOnError: true } : {}),
       };

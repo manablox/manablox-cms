@@ -1,4 +1,4 @@
-import { CREDENTIAL_KIND_SPECS, type CredentialSecret } from '@manablox/core';
+import { CREDENTIAL_KIND_SPECS, type CredentialSecret, RunError } from '@manablox/core';
 import { sameSignature, signBody } from '@manablox/core/node';
 import { credentialHeaders } from '@manablox/services';
 import type { WebhookRow } from '../../db/index.js';
@@ -15,6 +15,15 @@ export async function applyAuth(
   if (webhook.authMode === 'none') return;
 
   const credential = await credentialFor(ctx, webhook);
+  // An empty slot (imported, not filled in yet) would sign with an empty key or send empty
+  // credentials: the call is not sent.
+  if (!secretsSet(credential)) {
+    throw new RunError(
+      'plugins.webhooks.auth.credentialEmpty',
+      {},
+      'The credential has no secret yet; fill it in before this webhook can send.',
+    );
+  }
   if (webhook.authMode === 'hmac') {
     headers[webhook.signatureHeader.toLowerCase()] = signatureOf(webhook, credential, body);
     return;

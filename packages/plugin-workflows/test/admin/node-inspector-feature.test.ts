@@ -63,6 +63,7 @@ const action = (type: string, enabled: boolean): WorkflowActionNode => ({
   config: {},
   credentialId: null,
   signingCredentialId: null,
+  headersCredentialId: null,
   enabled,
   continueOnError: false,
   join: 'any',
@@ -176,5 +177,20 @@ describe('SEC-M20 NodeInspector credential slots', () => {
     const plain = inspect(action('acme.call', true), { actions: [meta('acme.call', false)] });
     expect(plain.text()).toContain('Credential');
     expect(plain.text()).not.toContain('Signing secret');
+  });
+
+  it('offers request headers only for an action that sends requests', () => {
+    const meta = (type: string, requestHeaders: boolean) => ({
+      type,
+      label: type,
+      fields: [],
+      credential: { kinds: ['bearer'], required: false },
+      requestHeaders,
+    });
+    const sends = inspect(action('acme.call', true), { actions: [meta('acme.call', true)] });
+    expect(sends.text()).toContain('Request headers');
+    const plain = inspect(action('acme.call', true), { actions: [meta('acme.call', false)] });
+    expect(plain.text()).toContain('Credential');
+    expect(plain.text()).not.toContain('Request headers');
   });
 });

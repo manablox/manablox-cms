@@ -15,7 +15,7 @@ import {
   type Slots,
   type Tokens,
 } from '../template-files.js';
-import { VERSIONS } from '../versions.js';
+import { PNPM_VERSION, VERSIONS } from '../versions.js';
 import type { CreateOptions } from './options.js';
 import { hostFromDomain, originFromDomain } from './options.js';
 
@@ -347,6 +347,7 @@ function instanceTokens(
     __MANABLOX_VERSION__: jsonString(options.manabloxVersion),
     __TYPES_NODE_VERSION__: VERSIONS['@types/node'],
     __TYPESCRIPT_VERSION__: VERSIONS.typescript,
+    __PNPM_VERSION__: PNPM_VERSION,
     __AUTH_SECRET__: secrets.authSecret,
     __SECRETS_KEY__: secrets.secretsKey,
     __MEDIA_SIGNING_SECRET__: secrets.mediaSigningSecret,

@@ -111,6 +111,8 @@ export interface WorkflowActionMeta {
   credential: { kinds: CredentialKind[]; required: boolean } | null;
   /** Takes a `signing` credential besides `credential`, to sign what it sends. */
   signing?: boolean | undefined;
+  /** Takes a `headers` credential besides `credential`, whose headers go on what it sends. */
+  requestHeaders?: boolean | undefined;
   /** False when this instance cannot run it (no mailer, no AI provider). */
   available: boolean;
   /** Why not, when it is not. */

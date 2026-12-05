@@ -36,9 +36,8 @@ export async function pendingPlaintext(repos: Repositories): Promise<number> {
 /**
  * Moves the secrets into credentials of the node's space: the signing secret into a `signing`
  * credential in the node's signing slot, secret headers into a `headers` credential in its
- * credential slot. A node whose slot holds another credential keeps its headers and is logged,
- * for a person to move them. The same node's values in its draft, versions and test runs share
- * one credential. Returns how many nodes it changed.
+ * request headers slot, next to whatever credential it already uses. The same node's values in
+ * its draft, versions and test runs share one credential. Returns how many nodes it changed.
  */
 export async function movePlaintext(manablox: Manablox, repos: Repositories): Promise<number> {
   const store = workflowRepos(repos);
@@ -84,10 +83,12 @@ export async function movePlaintext(manablox: Manablox, repos: Repositories): Pr
     }
 
     if (found.headers.length > 0) {
-      if (next.credentialId) {
+      // Saving refuses secret headers, so only a row edited by hand gets here; its headers
+      // stay rather than being dropped.
+      if (next.headersCredentialId) {
         manablox.logger.warn(
           { workflow, node: node.key, headers: found.headers.map((header) => header.name) },
-          'an HTTP node keeps secret headers in its settings and already uses a credential: move them into a "Request headers" credential by hand',
+          'an HTTP node keeps secret headers in its settings next to a request headers credential: add them to that credential by hand',
         );
         return next;
       }
@@ -102,7 +103,7 @@ export async function movePlaintext(manablox: Manablox, repos: Repositories): Pr
               ),
           ),
         },
-        credentialId: await credentialFor(
+        headersCredentialId: await credentialFor(
           spaceId,
           node,
           'headers',

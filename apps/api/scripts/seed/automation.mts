@@ -35,6 +35,7 @@ export async function buildCredentials(
       data: () => ({ username: faker.internet.username(), password: faker.internet.password() }),
     },
     { kind: 'signing', data: () => ({ secret: faker.string.alphanumeric(48) }) },
+    { kind: 'headers', data: () => ({ 'x-tenant-token': faker.string.alphanumeric(32) }) },
     { kind: 'smtp', data: () => ({ url: 'smtp://mailpit:1025', from: faker.internet.email() }) },
     {
       kind: 'oauth2',
@@ -178,17 +179,21 @@ function actionNode(
   const credentialId = usable.length && chance(0.5) ? pick(usable).id : null;
   const signing = kind === 'http' ? credentials.filter((row) => row.kind === 'signing') : [];
   const signingCredentialId = signing.length && chance(0.3) ? pick(signing).id : null;
+  const headers = kind === 'http' ? credentials.filter((row) => row.kind === 'headers') : [];
+  const headersCredentialId = headers.length && chance(0.3) ? pick(headers).id : null;
   const shared = {
     ...node(kind, 'action', x, y),
     kind: 'action' as const,
     credentialId,
     signingCredentialId: null,
+    headersCredentialId: null,
   };
 
   if (kind === 'http') {
     return {
       ...shared,
       signingCredentialId,
+      headersCredentialId,
       action: 'http',
       config: {
         method: pick(['GET', 'POST', 'PUT']),

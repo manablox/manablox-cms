@@ -76,6 +76,8 @@ export interface WorkflowActionStepInput extends StepBase {
   credential?: string | undefined;
   /** A `signing` credential slug, for an action that signs what it sends (`http`). */
   signingCredential?: string | undefined;
+  /** A `headers` credential slug whose headers go on what the action sends (`http`). */
+  headersCredential?: string | undefined;
   /** A step key the `error` port goes to. Without one a failure ends the run. */
   onError?: string | undefined;
   continueOnError?: boolean | undefined;
@@ -465,6 +467,9 @@ function buildNode(
       credentialId: action.credential ? ref.credential(action.credential) : null,
       signingCredentialId: action.signingCredential
         ? ref.credential(action.signingCredential)
+        : null,
+      headersCredentialId: action.headersCredential
+        ? ref.credential(action.headersCredential)
         : null,
     };
   }

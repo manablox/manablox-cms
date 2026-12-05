@@ -19,12 +19,12 @@ the admin, and the images `ghcr.io/manablox/cms-api`, `ghcr.io/manablox/cms-admi
 
 ## Supported versions
 
-Only the newest release line gets security fixes: today that is 0.52.x. Every `@manablox/*`
+Only the newest release line gets security fixes: today that is 0.53.x. Every `@manablox/*`
 package shares the version, so the whole line is supported or none of it.
 
 | Version | Supported |
 | --- | --- |
-| newest release (0.52.x) | Yes |
+| newest release (0.53.x) | Yes |
 | older | No |
 
 A fix comes as the next release. Before 1.0 that can be a new minor version when the fix has

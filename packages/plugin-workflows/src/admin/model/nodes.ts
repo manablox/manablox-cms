@@ -112,6 +112,7 @@ export function newActionNode(
     config: plainClone(meta.defaults) as Record<string, unknown>,
     credentialId: null,
     signingCredentialId: null,
+    headersCredentialId: null,
   };
 }
 

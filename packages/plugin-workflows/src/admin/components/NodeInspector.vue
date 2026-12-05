@@ -224,6 +224,18 @@ const edgeEnds = computed(() => {
         :error="nodeErrors(['signingCredentialId'])"
         @update:model-value="patchAction({ signingCredentialId: $event })"
       />
+      <CredentialPicker
+        v-if="meta?.requestHeaders"
+        :model-value="node.headersCredentialId"
+        :kinds="['headers']"
+        :space-id="spaceId"
+        label="Request headers"
+        hint="Headers that carry a secret, such as an API key, sent with every request besides the credential above."
+        optional
+        :read-only="readOnly"
+        :error="nodeErrors(['headersCredentialId'])"
+        @update:model-value="patchAction({ headersCredentialId: $event })"
+      />
     </template>
 
     <RuleList

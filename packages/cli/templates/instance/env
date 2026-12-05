@@ -81,7 +81,8 @@ PUBLIC_API_URL=__PUBLIC_API_URL__
 # until its address or range is named here, comma separated; the processes then take the
 # visitor's address from X-Forwarded-For. A proxy in this compose project connects from the
 # range of its network: `docker network inspect __COMPOSE_NAME___default | grep Subnet`.
-# Behind Cloudflare also set CLIENT_IP_HEADER=cf-connecting-ip.
+# Behind Cloudflare also set CLIENT_IP_HEADER=cf-connecting-ip. With no proxy at all, `none`
+# says so and ends the warning the start logs while this is unset.
 # TRUSTED_PROXIES=
 # CLIENT_IP_HEADER=
 {{/if}}

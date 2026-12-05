@@ -61,14 +61,22 @@ async function refused(node: WorkflowNode): Promise<string[]> {
 
 const store = () => workflowRepos(h.repos);
 
-/** Writes `nodes` into the workflow's draft and every version, as before SEC-M20. */
+/**
+ * Writes `nodes` into the workflow's draft and every version, as before SEC-M20: without the
+ * request headers slot, which those rows do not have.
+ */
 async function storeAsBefore(workflow: WorkflowRow, nodes: WorkflowNode[]): Promise<WorkflowRow> {
+  const stored = nodes.map((node) => {
+    if (node.kind !== 'action') return node;
+    const { headersCredentialId: _, ...rest } = node;
+    return rest as WorkflowNode;
+  });
   for (const graph of await store().workflows.listHttpGraphs()) {
     const owned =
       graph.place === 'draft'
         ? graph.id === workflow.id
         : (await store().workflows.listVersionsOf([workflow.id])).some((v) => v.id === graph.id);
-    if (owned) await store().workflows.setGraphNodes(graph, nodes);
+    if (owned) await store().workflows.setGraphNodes(graph, stored);
   }
   return (await store().workflows.findById(workflow.id)) as WorkflowRow;
 }
@@ -176,6 +184,63 @@ describe('SEC-M20 an HTTP node keeps no secret in its settings', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('SEC-M20 sends secret headers from their own slot, beside the credential', async () => {
+    const bearer = await h.credentials.create(h.spaceId, {
+      name: 'Beside token',
+      kind: 'bearer',
+      data: { token: 'tok' },
+    });
+    expect(await refused(http({}, { headersCredentialId: bearer.id }))).toEqual([
+      'plugins.workflows.action.credentialKind@nodes.0.headersCredentialId',
+    ]);
+    const keys = await h.credentials.create(h.spaceId, {
+      name: 'Beside keys',
+      kind: 'headers',
+      data: { 'X-Api-Key': 'k-1', Authorization: 'Basic ignored' },
+    });
+    expect(
+      await refused(
+        action('shape', 'transform.json', { template: '{}' }, { headersCredentialId: keys.id }),
+      ),
+    ).toEqual(['plugins.workflows.action.requestHeadersUnsupported@nodes.0.headersCredentialId']);
+
+    const workflow = await h.workflow(
+      'Beside',
+      called(),
+      chain(http({}, { credentialId: bearer.id, headersCredentialId: keys.id })),
+    );
+    const run = await h.engine.testRun(workflow);
+    expect(run.status, JSON.stringify(run.log)).toBe('succeeded');
+    expect(calls[0]?.headers.get('x-api-key')).toBe('k-1');
+    // The credential owns its own header.
+    expect(calls[0]?.headers.get('authorization')).toBe('Bearer tok');
+    expect(JSON.stringify(run.log)).not.toContain('k-1');
+
+    // An empty slot, as an import leaves it, fails rather than sending without.
+    const slot = await h.credentials.createSlot(
+      h.spaceId,
+      {
+        id: crypto.randomUUID(),
+        name: 'Imported headers',
+        slug: 'imported-headers',
+        kind: 'headers',
+        provider: '',
+      },
+      'test',
+    );
+    const unfilled = await h.workflow(
+      'Unfilled headers',
+      called(),
+      chain(http({}, { headersCredentialId: slot.id })),
+    );
+    const failed = await h.engine.testRun(unfilled);
+    expect(failed.status).toBe('failed');
+    expect(failed.log.find((entry) => entry.key === 'call')?.messageKey).toBe(
+      'plugins.workflows.run.headersEmpty',
+    );
+    expect(calls).toHaveLength(1);
+  });
+
   it('refuses to run a node with a secret in its settings instead of sending unsigned', async () => {
     const workflow = await h.workflow('Before credentials', called(), chain(http()));
     const node = nodeOf(workflow);
@@ -214,25 +279,30 @@ describe('SEC-M20 an HTTP node keeps no secret in its settings', () => {
     // A test run freezes the draft, secrets and all.
     await h.engine.testRun(before);
 
-    // Its credential slot is taken: the headers cannot move.
+    // A node that uses a credential already: its headers go beside it.
     const bearer = await h.credentials.create(h.spaceId, {
-      name: 'Stuck token',
+      name: 'Beside token',
       kind: 'bearer',
       data: { token: 't' },
     });
-    const stuck = await h.workflow('Stuck', called(), chain(http({}, { credentialId: bearer.id })));
-    const stuckNode = nodeOf(stuck);
-    await storeAsBefore(stuck, [
+    const beside = await h.workflow(
+      'Beside credential',
+      called(),
+      chain(http({}, { credentialId: bearer.id })),
+    );
+    const besideNode = nodeOf(beside);
+    await storeAsBefore(beside, [
       {
-        ...stuckNode,
-        config: { ...stuckNode.config, headers: [{ name: 'Authorization', value: 'Basic x' }] },
+        ...besideNode,
+        config: { ...besideNode.config, headers: [{ name: 'X-Auth-Token', value: 'x-1' }] },
       },
     ]);
 
-    // Draft, version and test run of the first; draft and version of the second.
+    // Draft, version and test run of the first; draft and version of the second. Nothing waits
+    // afterwards, so the start reports nothing.
     expect(await pending()).toBe(5);
-    expect(await rotate()).toBe(3);
-    expect(await pending()).toBe(2);
+    expect(await rotate()).toBe(5);
+    expect(await pending()).toBe(0);
     expect(await rotate()).toBe(0);
 
     const after = (await store().workflows.findById(moving.id)) as WorkflowRow;
@@ -241,19 +311,20 @@ describe('SEC-M20 an HTTP node keeps no secret in its settings', () => {
     expect(moved.config.headers).toEqual([{ name: 'X-Trace', value: 'abc' }]);
     const signing = await h.credentials.resolve(h.spaceId, moved.signingCredentialId as string);
     expect(signing).toMatchObject({ kind: 'signing', data: { secret: 's3cret' } });
-    const headers = await h.credentials.resolve(h.spaceId, moved.credentialId as string);
+    expect(moved.credentialId).toBeNull();
+    const headers = await h.credentials.resolve(h.spaceId, moved.headersCredentialId as string);
     expect(headers).toMatchObject({ kind: 'headers', data: { 'X-Api-Key': 'k-123' } });
 
     // The version and the test run point at the same two credentials.
     const [version] = await store().workflows.listVersionsOf([moving.id]);
     expect(nodeOf(version as { nodes: WorkflowNode[] })).toMatchObject({
-      credentialId: moved.credentialId,
+      headersCredentialId: moved.headersCredentialId,
       signingCredentialId: moved.signingCredentialId,
     });
     const frozen = await store().runs.listHttpDefinitions();
     expect(frozen.map((run) => run.definition.nodes[0] as WorkflowActionNode)).toContainEqual(
       expect.objectContaining({
-        credentialId: moved.credentialId,
+        headersCredentialId: moved.headersCredentialId,
         signingCredentialId: moved.signingCredentialId,
       }),
     );
@@ -266,9 +337,16 @@ describe('SEC-M20 an HTTP node keeps no secret in its settings', () => {
     expect(sent?.headers.get('x-trace')).toBe('abc');
     expect(sent?.headers.get('x-manablox-signature')).toBe(signBody('s3cret', sent?.body ?? ''));
 
-    // The stuck one is left for a person.
+    // The other keeps its credential and sends both.
+    const besideAfter = (await store().workflows.findById(beside.id)) as WorkflowRow;
+    const besideMoved = nodeOf(besideAfter);
+    expect(besideMoved).toMatchObject({ credentialId: bearer.id, config: { headers: [] } });
     expect(
-      nodeOf((await store().workflows.findById(stuck.id)) as WorkflowRow).config,
-    ).toMatchObject({ headers: [{ name: 'Authorization', value: 'Basic x' }] });
+      await h.credentials.resolve(h.spaceId, besideMoved.headersCredentialId as string),
+    ).toMatchObject({ kind: 'headers', data: { 'X-Auth-Token': 'x-1' } });
+    const besideRun = await h.engine.testRun(besideAfter);
+    expect(besideRun.status, JSON.stringify(besideRun.log)).toBe('succeeded');
+    expect(calls.at(-1)?.headers.get('authorization')).toBe('Bearer t');
+    expect(calls.at(-1)?.headers.get('x-auth-token')).toBe('x-1');
   });
 });

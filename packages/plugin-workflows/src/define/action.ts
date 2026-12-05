@@ -28,6 +28,8 @@ export interface WorkflowActionContext<C = Record<string, unknown>> {
   credential: CredentialSecret | null;
   /** The `signing` credential, for an action that declares `signing`. */
   signing: CredentialSecret | null;
+  /** The `headers` credential, for an action that declares `requestHeaders`. */
+  requestHeaders: CredentialSecret | null;
   /** Scrubs a string from this run's log. Credentials are scrubbed already. */
   secret: (value: string) => void;
   logger: Logger;

@@ -19,6 +19,7 @@ const node = (id: string): WorkflowNode => ({
   action: 'email.send',
   credentialId: null,
   signingCredentialId: null,
+  headersCredentialId: null,
   name: '',
   enabled: true,
   continueOnError: false,

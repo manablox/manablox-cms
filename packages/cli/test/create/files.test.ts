@@ -3,6 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { docker, file, options, render, service } from '../helpers/create.js';
 
 describe('manablox create: files', () => {
+  it('pins pnpm, so the lockfile script, the image and the host install alike', async () => {
+    for (const preset of [docker(), options()]) {
+      const manifest = JSON.parse(file(await render(preset), 'package.json')) as {
+        packageManager?: string;
+      };
+      expect(manifest.packageManager).toBe('pnpm@12.26.0');
+    }
+  });
+
   it('renders the full Docker stack behind Caddy', async () => {
     const files = await render(
       docker({ adminDomain: 'cms.acme.test', publicDomain: 'content.acme.test' }),

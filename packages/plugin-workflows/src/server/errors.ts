@@ -89,6 +89,9 @@ export const workflowErrors: Record<PluginErrorKey, PluginErrorSpec> = {
   'plugins.workflows.action.signingUnsupported': {
     message: 'This action signs nothing, so it takes no signing credential.',
   },
+  'plugins.workflows.action.requestHeadersUnsupported': {
+    message: 'This action sends no requests, so it takes no request headers credential.',
+  },
   'plugins.workflows.reference.unknownNode': { message: 'No node goes by that name.' },
   'plugins.workflows.reference.notUpstream': {
     message: 'That node does not run before this one, so it has nothing to give it yet.',
@@ -186,6 +189,10 @@ export const workflowErrors: Record<PluginErrorKey, PluginErrorSpec> = {
   'plugins.workflows.run.httpStatus': { message: '{method} {url} answered with HTTP {status}.' },
   'plugins.workflows.run.signingEmpty': {
     message: 'The signing credential "{name}" holds no secret yet; fill it in under credentials.',
+  },
+  'plugins.workflows.run.headersEmpty': {
+    message:
+      'The request headers credential "{name}" holds no headers yet; fill it in under credentials.',
   },
   'plugins.workflows.run.plaintextSecret': {
     message:

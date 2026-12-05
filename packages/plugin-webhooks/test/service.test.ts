@@ -221,6 +221,51 @@ describe('outgoing webhooks', () => {
     expect(log.map((entry) => entry.status)).toEqual([503, 200]);
   });
 
+  it('SEC-L5 sends nothing while the credential is an empty slot, and logs why', async () => {
+    const slots = [
+      { mode: 'hmac', kind: 'signing' },
+      { mode: 'basic', kind: 'basic' },
+      { mode: 'token', kind: 'apiKey' },
+      { mode: 'bearer', kind: 'bearer' },
+    ] as const;
+    for (const { mode, kind } of slots) {
+      const credential = await credentials.createSlot(
+        spaceId,
+        {
+          id: crypto.randomUUID(),
+          name: `Empty ${mode}`,
+          slug: `empty-out-${mode}`,
+          kind,
+          provider: '',
+        },
+        'import',
+      );
+      const hook = await service.create(spaceId, {
+        direction: 'outgoing',
+        name: `Empty ${mode}`,
+        url: `https://empty-${mode}.test`,
+        events: ['content.published'],
+        auth: { mode, credentialId: credential.id },
+      });
+      const delivery: WebhookDelivery = {
+        webhookId: hook.id,
+        event: 'content.published',
+        payload: { id: 'abc' },
+      };
+      await expect(service.deliver(delivery), mode).rejects.toMatchObject({
+        key: 'plugins.webhooks.delivery.requestFailed',
+      });
+      expect(calls, mode).toEqual([]);
+      const { items: log } = await service.deliveries(spaceId, hook.id);
+      expect(
+        log.map((entry) => [entry.status, entry.error]),
+        mode,
+      ).toEqual([
+        [null, 'The credential has no secret yet; fill it in before this webhook can send.'],
+      ]);
+    }
+  });
+
   it('refuses a webhook whose credential is the wrong kind for its mode', async () => {
     const bearer = await credentials.create(spaceId, {
       name: 'A token',

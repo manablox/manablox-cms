@@ -27,7 +27,10 @@ export async function runAction(
     await assertActionAllowed(walk.manablox, walk.env.registry, walk.workflow.spaceId, node.action);
     const credential = await credentialFor(walk, node, action);
     const signing = await signingFor(walk, node, action);
-    const result = await action.execute(contextFor(walk, node, credential, signing));
+    const requestHeaders = await requestHeadersFor(walk, node, action);
+    const result = await action.execute(
+      contextFor(walk, node, credential, signing, requestHeaders),
+    );
 
     if (result.kind === 'stop') {
       walk.log.push(entry('stopped', result.message));
@@ -79,6 +82,7 @@ function contextFor(
   node: WorkflowActionNode,
   credential: CredentialSecret | null,
   signing: CredentialSecret | null,
+  requestHeaders: CredentialSecret | null,
 ): WorkflowActionContext {
   const { context, env, manablox, workflow } = walk;
   return {
@@ -98,6 +102,7 @@ function contextFor(
     fetch: env.fetch,
     credential,
     signing,
+    requestHeaders,
     secret: (value: string) => {
       if (value) walk.secrets.add(value);
     },
@@ -155,5 +160,33 @@ async function signingFor(
     );
   }
   for (const value of Object.values(credential.data)) if (value) walk.secrets.add(value);
+  return credential;
+}
+
+/** The node's `headers` credential, for an action that sends request headers. */
+async function requestHeadersFor(
+  walk: WalkerHost,
+  node: WorkflowActionNode,
+  action: AnyWorkflowAction,
+): Promise<CredentialSecret | null> {
+  if (!node.headersCredentialId || !action.requestHeaders) return null;
+  if (!walk.env.credentials) throw new ManabloxError('credential.notFound');
+  const credential = await walk.env.credentials.resolve(
+    walk.workflow.spaceId,
+    node.headersCredentialId,
+  );
+  if (credential.kind !== 'headers') {
+    throw new ManabloxError('plugins.workflows.action.credentialKind');
+  }
+  // An empty slot (an import not filled in yet) fails the node rather than sending without.
+  const values = Object.values(credential.data);
+  if (values.length === 0 || values.some((value) => !value)) {
+    throw new RunError(
+      'plugins.workflows.run.headersEmpty',
+      { name: credential.name },
+      `The request headers credential "${credential.name}" holds no headers`,
+    );
+  }
+  for (const value of values) walk.secrets.add(value);
   return credential;
 }

@@ -63,6 +63,7 @@ export const httpAction = defineWorkflowAction<HttpConfig>({
   ],
   credential: { kinds: ['apiKey', 'bearer', 'basic', 'oauth2', 'headers'], required: false },
   signing: true,
+  requestHeaders: true,
   fields: [
     {
       name: 'method',
@@ -146,6 +147,14 @@ export const httpAction = defineWorkflowAction<HttpConfig>({
     const url = ctx.render(config.url);
     const headers = new Headers();
     for (const header of config.headers) headers.set(header.name, ctx.render(header.value));
+    // The request headers credential, then the credential: it owns its own header.
+    if (ctx.requestHeaders) {
+      for (const [name, value] of Object.entries(
+        await credentialHeaders(ctx.requestHeaders, ctx.fetch),
+      )) {
+        headers.set(name, value);
+      }
+    }
 
     if (ctx.credential) {
       for (const [name, value] of Object.entries(

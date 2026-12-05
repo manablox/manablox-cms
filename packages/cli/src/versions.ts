@@ -21,6 +21,12 @@ export const VERSIONS = {
   '@types/express': '^5.0.0',
 } as const;
 
+/**
+ * The pnpm a created project pins in `packageManager`, so `scripts/lockfile.sh`, the image and
+ * the host install with one version; the newest release when this CLI was built.
+ */
+export const PNPM_VERSION = '12.26.0';
+
 /** Catalog entries the scaffolds deliberately stay below. */
 export const BELOW_CATALOG: readonly (keyof typeof VERSIONS)[] = ['@types/node'];
 
